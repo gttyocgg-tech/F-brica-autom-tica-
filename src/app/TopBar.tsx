@@ -59,7 +59,7 @@ export function TopBar({ mode, sidebarOpen, onToggleSidebar, openMenu, setOpenMe
           e.preventDefault();
           goToLanding();
         }}
-        className="flex min-w-0 items-center gap-2 rounded-md px-1 py-1"
+        className="hidden min-w-0 items-center gap-2 rounded-md px-1 py-1 sm:flex"
         aria-label={t('app.backToSite')}
         title={t('app.backToSite')}
       >
@@ -67,7 +67,9 @@ export function TopBar({ mode, sidebarOpen, onToggleSidebar, openMenu, setOpenMe
         <span className="hidden truncate font-semibold tracking-tight text-ink-100 md:inline">{t('brand.name')}</span>
       </a>
 
-      <ConnectionIndicator mode={mode} />
+      <div className="hidden sm:block">
+        <ConnectionIndicator mode={mode} />
+      </div>
 
       <div className="min-w-0 flex-1" />
 
@@ -136,7 +138,7 @@ export function TopBar({ mode, sidebarOpen, onToggleSidebar, openMenu, setOpenMe
       </div>
       {openMenu === 'settings' && (
         <div ref={settingsPanel} className="absolute right-2 top-full z-50 mt-2 sm:right-3">
-          <SettingsPopover onClose={() => setOpenMenu(null)} />
+          <SettingsPopover mode={mode} onClose={() => setOpenMenu(null)} />
         </div>
       )}
     </header>

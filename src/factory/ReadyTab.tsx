@@ -1,0 +1,174 @@
+import { useMemo, useState } from 'react';
+import { cx } from '../app/ui.tsx';
+import { channelColor } from './roles.ts';
+import { AUDIT_PASS, DEMO_VIDEOS, isApproved, type DemoVideo, type ReadyState } from './videos.ts';
+
+type Filter = 'todos' | ReadyState;
+const FILTERS: { id: Filter; label: string }[] = [
+  { id: 'todos', label: 'Todos' },
+  { id: 'programado', label: 'Programados' },
+  { id: 'aguardando', label: 'Aguardando você' },
+  { id: 'publicado', label: 'Publicados' },
+];
+
+const STATE_LABEL: Record<ReadyState, string> = {
+  programado: 'Programado',
+  aguardando: 'Aguardando você',
+  publicado: 'Publicado',
+};
+
+const fmt = (n: number) => n.toFixed(1).replace('.', ',');
+
+export function ReadyTab() {
+  const [filter, setFilter] = useState<Filter>('todos');
+  const [open, setOpen] = useState<string | null>(null);
+
+  const groups = useMemo(() => {
+    const m = new Map<string, DemoVideo[]>();
+    for (const v of DEMO_VIDEOS) {
+      if (filter !== 'todos' && v.state !== filter) continue;
+      m.set(v.channel, [...(m.get(v.channel) ?? []), v]);
+    }
+    return [...m.entries()];
+  }, [filter]);
+
+  return (
+    <div className="py-2">
+      <p className="mx-3 mb-2 rounded border border-dashed border-state-waiting/60 px-2 py-1 font-mono text-[10px] text-state-waiting">
+        SIMULADO · exemplos de como os vídeos prontos aparecem
+      </p>
+      <div className="flex flex-wrap gap-1.5 px-3 pb-2" role="group" aria-label="Filtro de vídeos">
+        {FILTERS.map((f) => (
+          <button
+            key={f.id}
+            type="button"
+            onClick={() => setFilter(f.id)}
+            aria-pressed={filter === f.id}
+            className={cx(
+              'rounded-full border px-2.5 py-1 text-[11px]',
+              filter === f.id ? 'border-brand/60 bg-brand/10 text-brand' : 'border-ink-700 text-ink-300 hover:text-ink-100',
+            )}
+          >
+            {f.label}
+          </button>
+        ))}
+      </div>
+      {groups.length === 0 && <p className="px-3 py-4 text-sm text-ink-400">Nenhum vídeo neste filtro.</p>}
+      {groups.map(([channel, videos]) => (
+        <section key={channel} className="mb-2 px-2" aria-label={channel}>
+          <div
+            className="flex items-center gap-2 rounded-t-md border border-b-0 border-ink-800 bg-ink-850 px-3 py-1.5"
+            style={{ borderLeft: `3px solid ${channelColor(channel)}` }}
+          >
+            <h3 className="truncate text-xs font-semibold text-ink-100">{channel}</h3>
+            <span className="ml-auto font-mono text-[10px] text-ink-400">{videos.length} prontos</span>
+          </div>
+          <ul className="divide-y divide-ink-800 rounded-b-md border border-ink-800 bg-ink-850/60">
+            {videos.map((v) => (
+              <VideoRow key={v.id} v={v} open={open === v.id} onToggle={() => setOpen(open === v.id ? null : v.id)} />
+            ))}
+          </ul>
+        </section>
+      ))}
+    </div>
+  );
+}
+
+function VideoRow({ v, open, onToggle }: { v: DemoVideo; open: boolean; onToggle: () => void }) {
+  const ok = isApproved(v);
+  return (
+    <li>
+      <button type="button" onClick={onToggle} aria-expanded={open} className="flex w-full items-start gap-2.5 px-3 py-2.5 text-left hover:bg-ink-800">
+        <span
+          aria-hidden="true"
+          className="mt-0.5 grid size-10 shrink-0 place-items-center rounded bg-ink-700 font-mono text-[10px] text-ink-300"
+        >
+          CAPA
+        </span>
+        <span className="min-w-0 flex-1">
+          <span className="block truncate text-sm font-medium text-ink-100">{v.title}</span>
+          <span className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 font-mono text-[11px]">
+            <span className={ok ? 'text-state-available' : 'text-state-waiting'}>
+              {ok ? '✓' : '⚠'} {fmt(v.score)}
+            </span>
+            <span className="text-ink-400">{STATE_LABEL[v.state]}</span>
+            <span className="text-ink-400">{v.publishAt ? `Postagem: ${v.publishAt}` : 'Sem data'}</span>
+          </span>
+        </span>
+      </button>
+      {open && <VideoDetail v={v} ok={ok} />}
+    </li>
+  );
+}
+
+function copy(text: string) {
+  try {
+    void navigator.clipboard?.writeText(text);
+  } catch {
+    /* sem permissão: ignora */
+  }
+}
+
+function VideoDetail({ v, ok }: { v: DemoVideo; ok: boolean }) {
+  const sev = { grave: 'text-state-error', medio: 'text-state-waiting', leve: 'text-ink-300' } as const;
+  return (
+    <div className="space-y-3 border-t border-ink-800 bg-ink-900/60 px-3 py-3 text-xs text-ink-200">
+      <div>
+        <p className="font-mono text-[10px] tracking-wide text-ink-400 uppercase">Título</p>
+        <p className="mt-0.5 text-sm text-ink-100">{v.title}</p>
+        <button type="button" onClick={() => copy(v.title)} className="mt-1 font-mono text-[11px] text-brand hover:underline">
+          copiar título
+        </button>
+      </div>
+      <div>
+        <p className="font-mono text-[10px] tracking-wide text-ink-400 uppercase">Descrição</p>
+        <p className="mt-0.5 whitespace-pre-line">{v.description}</p>
+        <button type="button" onClick={() => copy(v.description)} className="mt-1 font-mono text-[11px] text-brand hover:underline">
+          copiar descrição
+        </button>
+      </div>
+      <p>
+        <span className="font-mono text-[10px] tracking-wide text-ink-400 uppercase">Tags </span>
+        {v.tags.join(', ')}
+      </p>
+      <div>
+        <p className="font-mono text-[10px] tracking-wide text-ink-400 uppercase">
+          Nota do Auditor · {fmt(v.score)} / 10 · volta {v.rounds} de 10
+        </p>
+        <ul className="mt-1 space-y-0.5 font-mono text-[11px]">
+          {v.parts.map((p) => (
+            <li key={p.label} className="flex justify-between">
+              <span>{p.label}</span>
+              <span>{fmt(p.score)}</span>
+            </li>
+          ))}
+        </ul>
+        <p className={cx('mt-1.5 text-[11px]', ok ? 'text-state-available' : 'text-state-waiting')}>
+          {ok ? `Aprovado (mínimo ${fmt(AUDIT_PASS)}, sem erro grave).` : 'Revisão manual: o Auditor chegou ao limite de voltas.'}
+        </p>
+        {v.issues.length > 0 && (
+          <ul className="mt-1.5 space-y-1">
+            {v.issues.map((i, n) => (
+              <li key={n} className="font-mono text-[11px]">
+                <span className={sev[i.sev]}>[{i.sev.toUpperCase()}]</span> {i.at} · {i.text}
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+      <div className="flex flex-wrap gap-1.5">
+        {['Alterar data', 'Devolver ao agente', 'Aprovar', 'Baixar tudo'].map((b) => (
+          <button
+            key={b}
+            type="button"
+            disabled
+            title="Disponível quando o servidor da fábrica estiver ativo"
+            className="rounded border border-ink-700 px-2 py-1 text-[11px] text-ink-400 opacity-60"
+          >
+            {b}
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}

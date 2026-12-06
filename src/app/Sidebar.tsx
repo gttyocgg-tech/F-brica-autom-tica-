@@ -3,13 +3,17 @@ import type { AgentSnapshot } from '../../shared/protocol.ts';
 import { useT } from '../i18n/index.ts';
 import { useOfficeStore, type DataMode } from '../state/store.ts';
 import { activityText, formatAgo, formatClock, shortSession } from './format.ts';
-import { activityMatches, filterOptions, groupAgents } from './grouping.ts';
+import { activityMatches, groupAgents } from './grouping.ts';
+import { ReadyTab } from '../factory/ReadyTab.tsx';
+import { channelColor } from '../factory/roles.ts';
+import { DEMO_VIDEOS } from '../factory/videos.ts';
 import { trapTabKey, useNow, useRestoreFocus, useStaleLive } from './hooks.ts';
 import { lookupMessage } from './messages.ts';
 import { IconClose, IconList, IconUsers } from './icons.tsx';
 import { Avatar, CommandLine, cx, StaleHint, StateBadge, Tag } from './ui.tsx';
 
-type Tab = 'agents' | 'activity';
+type Tab = 'agents' | 'activity' | 'ready';
+const TAB_ORDER: Tab[] = ['agents', 'activity', 'ready'];
 
 /** Drawer mode: delay before closing after a click, so a double click (follow) can still land. */
 const DOUBLE_CLICK_MS = 300;
@@ -58,6 +62,7 @@ export function Sidebar({ mode, open, docked, onClose }: SidebarProps) {
         <div role="tablist" aria-label={t('app.sidebar.label')} className="flex flex-1 gap-1">
           <TabButton id="agents" current={tab} onSelect={setTab} icon={<IconUsers size={14} />} label={t('app.tabs.agents')} />
           <TabButton id="activity" current={tab} onSelect={setTab} icon={<IconList size={14} />} label={t('app.tabs.activity')} />
+          <TabButton id="ready" current={tab} onSelect={setTab} icon={<IconList size={14} />} label="Prontos" />
         </div>
         {!docked && (
           <button
@@ -71,14 +76,19 @@ export function Sidebar({ mode, open, docked, onClose }: SidebarProps) {
         )}
       </div>
       {stale && <StaleHint className="border-b border-state-error/30 px-3 py-2" />}
-      <Filters />
       <div
         role="tabpanel"
         id={`office-tab-${tab}`}
         aria-labelledby={`office-tabbtn-${tab}`}
         className={cx('min-h-0 flex-1 overflow-y-auto overscroll-contain', stale && 'opacity-60 saturate-50')}
       >
-        {tab === 'agents' ? <AgentsTab mode={mode} onPicked={docked ? undefined : onClose} /> : <ActivityTab mode={mode} onPicked={docked ? undefined : onClose} />}
+        {tab === 'agents' ? (
+          <AgentsTab mode={mode} onPicked={docked ? undefined : onClose} />
+        ) : tab === 'ready' ? (
+          <ReadyTab />
+        ) : (
+          <ActivityTab mode={mode} onPicked={docked ? undefined : onClose} />
+        )}
       </div>
     </aside>
   );
@@ -107,7 +117,8 @@ function TabButton({ id, current, onSelect, icon, label }: { id: Tab; current: T
         if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
           e.preventDefault();
           e.stopPropagation();
-          const next: Tab = id === 'agents' ? 'activity' : 'agents';
+          const step = e.key === 'ArrowRight' ? 1 : -1;
+          const next: Tab = TAB_ORDER[(TAB_ORDER.indexOf(id) + step + TAB_ORDER.length) % TAB_ORDER.length];
           onSelect(next);
           document.getElementById(`office-tabbtn-${next}`)?.focus();
         }
@@ -120,57 +131,6 @@ function TabButton({ id, current, onSelect, icon, label }: { id: Tab; current: T
       {icon}
       {label}
     </button>
-  );
-}
-
-function Filters() {
-  const t = useT();
-  const agentsMap = useOfficeStore((s) => s.agents);
-  const filters = useOfficeStore((s) => s.filters);
-  const setFilters = useOfficeStore((s) => s.setFilters);
-  const { projects, sessions } = useMemo(() => filterOptions(Object.values(agentsMap), filters), [agentsMap, filters]);
-  const active = !!(filters.project || filters.session);
-  const select =
-    'w-full min-w-0 truncate rounded-md border border-ink-700 bg-ink-850 px-2 py-1.5 font-mono text-xs text-ink-100 hover:border-ink-500';
-
-  return (
-    <div className="grid grid-cols-2 gap-2 border-b border-ink-700 px-3 py-2.5">
-      <label className="min-w-0">
-        <span className="mb-1 block font-mono text-[10px] tracking-wide text-ink-400 uppercase">{t('app.filters.project')}</span>
-        <select
-          className={select}
-          value={filters.project ?? ''}
-          onChange={(e) => setFilters({ project: e.target.value || null, session: null })}
-        >
-          <option value="">{t('app.filters.all')}</option>
-          {projects.map((p) => (
-            <option key={p.value} value={p.value}>
-              {p.label}
-            </option>
-          ))}
-        </select>
-      </label>
-      <label className="min-w-0">
-        <span className="mb-1 block font-mono text-[10px] tracking-wide text-ink-400 uppercase">{t('app.filters.session')}</span>
-        <select className={select} value={filters.session ?? ''} onChange={(e) => setFilters({ session: e.target.value || null })}>
-          <option value="">{t('app.filters.all')}</option>
-          {sessions.map((s) => (
-            <option key={s.value} value={s.value}>
-              {s.label}
-            </option>
-          ))}
-        </select>
-      </label>
-      {active && (
-        <button
-          type="button"
-          onClick={() => setFilters({ project: null, session: null })}
-          className="col-span-2 justify-self-start font-mono text-[11px] text-brand hover:underline"
-        >
-          {t('app.filters.clear')}
-        </button>
-      )}
-    </div>
   );
 }
 
@@ -205,14 +165,22 @@ function AgentsTab({ mode, onPicked }: { mode: DataMode; onPicked?: () => void }
     <div className="py-2">
       {groups.map((g) => (
         <section key={g.project ?? '__none'} className="mb-2" aria-label={g.project ?? t('app.agents.unknownProject')}>
-          <h3 className="flex items-center gap-2 px-3 py-1.5 font-mono text-[11px] text-ink-400">
-            <span className="text-brand" aria-hidden="true">
-              ~/
-            </span>
-            <span className="truncate text-ink-200">{g.project ?? t('app.agents.unknownProject')}</span>
-            <span className="ml-auto">{g.agentCount}</span>
+          <h3 className="px-2">
+            <button
+              type="button"
+              onClick={() => setFilters({ project: filters.project === g.project ? null : g.project, session: null })}
+              aria-pressed={filters.project === g.project}
+              title="Tocar para ver só este canal"
+              className="flex w-full items-center gap-2 rounded-md border border-ink-800 bg-ink-850 px-3 py-2 text-left hover:bg-ink-800"
+              style={{ borderLeft: `3px solid ${channelColor(g.project)}` }}
+            >
+              <span className="truncate text-sm font-semibold text-ink-100">{g.project ?? t('app.agents.unknownProject')}</span>
+              <span className="ml-auto shrink-0 font-mono text-[10px] text-ink-400">
+                {DEMO_VIDEOS.filter((v) => v.channel === g.project).length} entregues · {g.agentCount}
+              </span>
+            </button>
           </h3>
-          <ul className="space-y-1 px-2">
+          <ul className="mt-1 space-y-1 px-2">
             {g.sessions.map((s) => (
               <li key={s.sessionId} className="rounded-md border border-ink-800 bg-ink-850/60">
                 {s.main ? (

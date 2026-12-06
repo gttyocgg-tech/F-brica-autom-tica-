@@ -98,6 +98,8 @@ export interface NormalizedEvent {
   agentName?: string;
   /** Optional role override (demo mode / future adapters). */
   agentRole?: string;
+  /** Optional color override "#rrggbb" for the main agent (factory demo: one color per role). */
+  agentColor?: string;
   /** True for events produced by demo mode or the simulator. Never set by real adapters. */
   simulated?: boolean;
 }

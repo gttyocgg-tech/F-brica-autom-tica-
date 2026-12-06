@@ -1,6 +1,13 @@
 /** Pure helpers that organise agents for the sidebar (project → session → main + subagents). */
 import type { ActivityEntry, AgentSnapshot } from '../../shared/protocol.ts';
 import { matchesFilters, type Filters } from '../state/store.ts';
+import { ROLES, roleOfKey } from '../factory/roles.ts';
+
+/** Funções da fábrica aparecem na ordem fixa (Designer, Pauteiro, ...); as demais por nome. */
+const roleRank = (a: AgentSnapshot): number => {
+  const r = roleOfKey(a.key);
+  return r ? ROLES.findIndex((x) => x.id === r) : 99;
+};
 
 export interface SessionGroup {
   sessionId: string;
@@ -36,7 +43,7 @@ export function groupAgents(agents: AgentSnapshot[], filters: Filters): ProjectG
     const list = [...sessions.values()];
     for (const s of list) s.subagents.sort(byCreated);
     list.sort((x, y) => {
-      if (x.main && y.main) return byName(x.main, y.main);
+      if (x.main && y.main) return roleRank(x.main) - roleRank(y.main) || byName(x.main, y.main);
       if (x.main) return -1;
       if (y.main) return 1;
       return x.sessionId.localeCompare(y.sessionId);

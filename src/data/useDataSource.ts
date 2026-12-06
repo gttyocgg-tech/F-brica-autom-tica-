@@ -6,6 +6,7 @@
  */
 import { useEffect } from 'react';
 import { useOfficeStore, type DataMode } from '../state/store.ts';
+import { factoryProfiles } from '../factory/roles.ts';
 import { DemoSimulator } from './demo.ts';
 import { LiveConnection, liveSocketUrl, setActiveConnection } from './live.ts';
 
@@ -26,7 +27,7 @@ export function useDataSource(mode: DataMode): void {
     });
 
     if (mode === 'demo') {
-      const sim = new DemoSimulator({ sink: store });
+      const sim = new DemoSimulator({ sink: store, profiles: factoryProfiles() });
       store.setConnection({ status: 'open', providers: ['demo'], lastMessageAt: Date.now() });
       sim.start();
       return () => {

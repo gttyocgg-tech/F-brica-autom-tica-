@@ -1,0 +1,47 @@
+# Fábrica de vídeos: decisões do debate
+
+Estado: **parte visual feita em modo demo (simulado)**. O servidor de agentes ainda não existe.
+
+## Estrutura
+- Uma casa-modelo igual para todos os canais (não trocar de cenário).
+- **Um painel por canal** (opção A: um servidor, painéis com link, token e pastas próprios). Cada canal é criado pelo botão **+ Canal**.
+- 7 personagens por canal, com cor fixa por função: Designer (rosa), Pauteiro (amarelo), Roteirista (roxo), Narrador (laranja), Editor (verde-água), Auditor (vermelho), Mordomo (cinza-azulado).
+- Fluxo: Pauteiro → (ok do tema) → Roteirista → Auditor → (ok do roteiro) → Narrador → Editor → Auditor → Publicador (prepara; envio privado só depois do ok).
+- Designer: salva a capa e o banner na pasta; o usuário baixa. Não é automático.
+- Mordomo: cria as pastas por agente antes do trabalho, mantém a casa limpa (lixeira de 7 dias).
+
+## Auditor (porteiro de todas as etapas)
+- Devolve ao agente com o motivo, o minuto exato e a gravidade.
+- Aprova só com nota **>= 9,9 / 10** e **zero erro grave**. Limite de **10 voltas**.
+- No limite: **revisão manual** com a lista de erros (minutos). Erro grave **para** o fluxo (não gasta narração nem render).
+- Usa modelo diferente do escritor, busca fontes e checagens por código. Checa diretrizes do YouTube e originalidade.
+- Conversa por chat: transforma o feedback do usuário em tarefa para o agente certo; tudo volta a ser auditado.
+
+## Regras de conteúdo
+- **Modelagem, nunca cópia:** o Pauteiro extrai só a fórmula; o Roteirista não recebe o roteiro de referência.
+- **Licença por arquivo** (`licencas.json`): livre / exige crédito / bloqueado. Sem licença provada = erro grave. Trechos de filme, notícia, música e vídeo de outro canal são bloqueados por padrão.
+- Nota do Auditor aparece só no painel, nunca na descrição pública do YouTube.
+
+## Ferramentas
+- ffmpeg, Python (Pillow, NumPy, Requests), edge-tts (reserva), ElevenLabs e Gemini (já conectados), YouTube Data API v3 (no lugar do yt-dlp), banco de imagens livres, Hub de IA por API.
+- Aba **Ferramentas** nas configurações: chaves só no servidor, mascaradas, token de administrador separado, várias contas por serviço.
+- Publicador: API oficial com OAuth, uma conexão por canal. App não verificado envia como privado.
+- Pauteiro: análise de nicho, subnicho, micronicho e dos 6 idiomas (en, pt, es, de, fr, it). Receita por idioma é só estimativa.
+
+## Hospedagem
+- Ficar na Railway. Medir o tempo de cada etapa nos primeiros vídeos; só mudar para VPS se o render ou o disco pedirem.
+- Estimativa: 1 a 3 vídeos por dia por canal; recomendado 1 por dia.
+
+## Já feito
+- Personagens com nome, cor e visual por função, em demo.
+- Lateral com cartões por canal e aba **Prontos** (nota, aviso do Auditor, data).
+- Topo limpo no celular; seção Ferramentas (estado) nas configurações.
+
+## Falta fazer
+1. Botão **+ Canal** com o formulário, e um painel por canal (link e token próprios).
+2. Servidor da fábrica: pastas por agente num volume, `manifest.json`, permissões, cofre de chaves.
+3. Chat com os agentes; Auditor real; Publicador (YouTube OAuth).
+4. PC por agente, TV de status e remoção das mesas sobrando.
+5. Animação do Mordomo varrendo.
+6. Corrigir o chão que pisca no celular e remover as chaves `?dbg`.
+7. Dockerfile com ffmpeg e Python.

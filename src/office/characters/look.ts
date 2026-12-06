@@ -3,6 +3,18 @@
  * skin tone, hair style & color, pants, accessory. The shirt uses the agent color.
  */
 import { hashString, mulberry32 } from '../util/random.ts';
+import { roleOfKey, type RoleId } from '../../factory/roles.ts';
+
+/** Visual fixo por função da fábrica, para cada boneco ser reconhecível. */
+const ROLE_LOOK: Record<RoleId, Partial<Look>> = {
+  designer: { hair: 'bun', accessory: 'none' },
+  pauteiro: { hair: 'cap', accessory: 'glasses' },
+  roteirista: { hair: 'long', accessory: 'glasses' },
+  narrador: { hair: 'short', accessory: 'headset' },
+  editor: { hair: 'beanie', accessory: 'glasses' },
+  auditor: { hair: 'short', accessory: 'glasses', pants: '#283238' },
+  mordomo: { hair: 'bald', accessory: 'none', pants: '#1d201e', shoes: '#1d201e' },
+};
 
 export type HairStyle = 'short' | 'bun' | 'beanie' | 'cap' | 'curly' | 'long' | 'bald';
 export type Accessory = 'none' | 'headset' | 'glasses';
@@ -35,6 +47,7 @@ export function lookFor(key: string): Look {
   let accessory = pick(ACCESSORIES);
   // caps/beanies + headsets clash visually; glasses are fine.
   if ((hair === 'beanie' || hair === 'cap') && accessory === 'headset') accessory = 'glasses';
+  const role = roleOfKey(key);
   return {
     skin: pick(SKINS),
     hair,
@@ -44,5 +57,6 @@ export function lookFor(key: string): Look {
     shoes: pick(SHOES),
     accessory,
     height: 0.96 + rng() * 0.08,
+    ...(role ? ROLE_LOOK[role] : {}),
   };
 }

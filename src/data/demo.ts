@@ -23,6 +23,8 @@ export interface DemoSink {
 export interface DemoOptions {
   /** Receives every engine change (normally the zustand store). Optional for tests. */
   sink?: DemoSink;
+  /** Which agents to simulate. Defaults to the three-developer demo (kept for tests). */
+  profiles?: readonly DemoProfile[];
   /** PRNG seed; the same seed always produces the same story. */
   seed?: number;
   /** Virtual clock origin (epoch ms). Defaults to Date.now(). */
@@ -44,8 +46,14 @@ export const DEMO_ENGINE_OPTIONS: Partial<EngineOptions> = {
   toolErrorBadgeMs: 5_000,
 };
 
-interface DemoProfile {
-  id: 'frontend' | 'backend' | 'qa';
+export interface DemoProfile {
+  id: string;
+  /** Spawns Explore subagents now and then. */
+  explore?: boolean;
+  /** Occasionally hits a failing Bash call. */
+  toolFailure?: boolean;
+  /** Fixed shirt color (factory roles). */
+  color?: string;
   sessionId: string;
   agentName: string;
   agentRole: string;
@@ -71,6 +79,7 @@ export const DEMO_PROFILES: readonly DemoProfile[] = [
   },
   {
     id: 'backend',
+    explore: true,
     sessionId: 'demo-backend',
     agentName: 'Backend Developer',
     agentRole: 'Node · API',
@@ -82,6 +91,7 @@ export const DEMO_PROFILES: readonly DemoProfile[] = [
   },
   {
     id: 'qa',
+    toolFailure: true,
     sessionId: 'demo-qa',
     agentName: 'QA Tester',
     agentRole: 'Testing · QA',
@@ -149,6 +159,7 @@ export class DemoSimulator {
   private readonly rand: () => number;
   private readonly sink?: DemoSink;
   private readonly tickMs: number;
+  private readonly profiles: readonly DemoProfile[];
   private queue: Scheduled[] = [];
   private seq = 0;
   private toolSeq = 0;
@@ -163,6 +174,7 @@ export class DemoSimulator {
     this.rand = mulberry32(opts.seed ?? 0x0ff1ce);
     this.sink = opts.sink;
     this.tickMs = opts.tickMs ?? 500;
+    this.profiles = opts.profiles ?? DEMO_PROFILES;
     this.engine = new OfficeEngine(DEMO_ENGINE_OPTIONS, () => this.clock);
     if (this.sink) {
       const sink = this.sink;
@@ -287,14 +299,14 @@ export class DemoSimulator {
       projectPath: `~/projects/${p.projectName}`,
       simulated: true,
       // Name/role overrides apply to the main agent only; subagents get engine-picked names.
-      ...(sub ? {} : { agentName: p.agentName, agentRole: p.agentRole, model: p.model }),
+      ...(sub ? {} : { agentName: p.agentName, agentRole: p.agentRole, model: p.model, ...(p.color ? { agentColor: p.color } : {}) }),
       ...extra,
     };
     this.engine.ingest(ev);
   }
 
   private bootstrap(): void {
-    DEMO_PROFILES.forEach((p, i) => {
+    this.profiles.forEach((p, i) => {
       const tl = new Timeline(this.clock + 50 + i * 200, this.schedule);
       tl.do(() => this.emit(p, 'session.start', { reason: 'startup' }));
       tl.wait(this.range(500, 2200)).do(() => this.planCycle(p));
@@ -322,8 +334,8 @@ export class DemoSimulator {
 
     const steps = this.int(4, 7);
     const permissionAt = this.rand() < 0.5 ? this.int(1, steps - 1) : -1;
-    let subagentAt = p.id === 'backend' && this.rand() < 0.5 ? this.int(1, steps - 1) : -1;
-    let failureAt = p.id === 'qa' && this.rand() < 0.45 ? this.int(1, steps - 1) : -1;
+    let subagentAt = p.explore && this.rand() < 0.5 ? this.int(1, steps - 1) : -1;
+    let failureAt = p.toolFailure && this.rand() < 0.45 ? this.int(1, steps - 1) : -1;
     if (subagentAt === permissionAt) subagentAt = -1;
     if (failureAt === permissionAt) failureAt = -1;
 

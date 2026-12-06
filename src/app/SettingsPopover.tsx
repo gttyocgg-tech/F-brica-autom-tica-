@@ -15,7 +15,16 @@ const SHORTCUTS: [string, string][] = [
   ['Esc', 'app.shortcuts.escape'],
 ];
 
-export function SettingsPopover({ onClose }: { onClose: () => void }) {
+/** Estado planejado das integrações (nenhuma é chamada ainda). */
+const TOOLS: [string, string, boolean][] = [
+  ['ElevenLabs', 'conectada na Railway', true],
+  ['Gemini', 'conectada na Railway', true],
+  ['Hub de IA (API)', 'sem chave', false],
+  ['YouTube API', 'sem chave', false],
+  ['Banco de imagens livres', 'sem chave', false],
+];
+
+export function SettingsPopover({ onClose, mode }: { onClose: () => void; mode: 'live' | 'demo' }) {
   const t = useT();
   const settings = useOfficeStore((s) => s.settings);
   const update = useOfficeStore((s) => s.updateSettings);
@@ -50,6 +59,11 @@ export function SettingsPopover({ onClose }: { onClose: () => void }) {
           <IconClose size={14} />
         </button>
       </div>
+
+      {/* No celular o topo fica limpo: o modo e a marca ficam aqui. */}
+      <p className="mb-1 font-mono text-[11px] text-ink-300 sm:hidden">
+        <span className="text-brand">[{mode === 'demo' ? 'DEMO' : 'AO VIVO'}]</span> {mode === 'demo' ? 'dados simulados' : 'conectado'}
+      </p>
 
       <div className="divide-y divide-ink-800">
         <div className={row}>
@@ -125,6 +139,29 @@ export function SettingsPopover({ onClose }: { onClose: () => void }) {
               { value: 'pt-BR', label: 'PT-BR', title: 'Português (BR)' },
             ]}
           />
+        </div>
+
+        <div className="py-2">
+          <p className="mb-2 font-mono text-[10px] tracking-wide text-ink-400 uppercase">Ferramentas</p>
+          <ul className="grid gap-1.5">
+            {TOOLS.map(([name, status, on]) => (
+              <li key={name} className="flex items-center justify-between gap-2 text-xs text-ink-300">
+                <span>{name}</span>
+                <span className={on ? 'font-mono text-[11px] text-state-available' : 'font-mono text-[11px] text-ink-400'}>{status}</span>
+              </li>
+            ))}
+          </ul>
+          <button
+            type="button"
+            disabled
+            title="O cadastro de chaves precisa do servidor da fábrica (próxima etapa)"
+            className="mt-2 w-full rounded-md border border-ink-700 px-2 py-1.5 text-xs text-ink-400 opacity-60"
+          >
+            + Adicionar API (em breve)
+          </button>
+          <p className="mt-1.5 text-[10px] leading-snug text-ink-400">
+            As chaves ficarão só no servidor, escondidas, e só o administrador poderá trocá-las.
+          </p>
         </div>
 
         <div className="py-2">

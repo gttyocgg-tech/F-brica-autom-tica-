@@ -597,7 +597,7 @@ export class OfficeEngine {
       shortId: `${shortProvider(e.provider)}-${e.sessionId.replace(/[^a-zA-Z0-9]/g, '').slice(0, 8)}`,
       name: (!e.agentId && e.agentName) || this.pickName(key),
       role: (!e.agentId && e.agentRole) || defaultRole(e.provider),
-      color: this.pickColor(key),
+      color: (!e.agentId && e.agentColor && /^#[0-9a-fA-F]{6}$/.test(e.agentColor) && e.agentColor) || this.pickColor(key),
       deskIndex: this.pickDesk(),
       state: 'unknown',
       stateSince: 0,

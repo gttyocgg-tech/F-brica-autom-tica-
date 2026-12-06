@@ -1,6 +1,7 @@
 import { useMemo } from 'react';
 import type { ThreeEvent } from '@react-three/fiber';
 import { DESK_CLUSTERS, FLOOR, PLACES } from '../layout.ts';
+import { DBG } from '../debugFlags.ts';
 import { carpetTexture, doorMatTexture, loungeRugTexture, tileTexture, woodFloorTexture, workspaceRugTexture } from '../textures.ts';
 
 interface FloorProps {
@@ -38,9 +39,9 @@ export function Floor({ onEmptyClick }: FloorProps) {
 
   return (
     <group name="floor">
-      <mesh rotation={ROT} position={[(FLOOR.minX + FLOOR.maxX) / 2, 0, (FLOOR.minZ + FLOOR.maxZ) / 2]} receiveShadow onClick={onClick} renderOrder={-10}>
+      <mesh rotation={ROT} position={[(FLOOR.minX + FLOOR.maxX) / 2, 0, (FLOOR.minZ + FLOOR.maxZ) / 2]} receiveShadow onClick={onClick} renderOrder={-10} visible={!DBG.has('nofloor')}>
         <planeGeometry args={[w, d]} />
-        <meshStandardMaterial map={tex.wood} roughness={0.72} metalness={0} />
+        {DBG.has('flat') ? <meshBasicMaterial map={tex.wood} color="#dcdcdc" /> : <meshStandardMaterial map={tex.wood} roughness={0.72} metalness={0} />}
       </mesh>
       <mesh rotation={ROT} position={[(k.minX + k.maxX) / 2, 0.003, (k.minZ + k.maxZ) / 2]} receiveShadow renderOrder={-9}>
         <planeGeometry args={[k.maxX - k.minX, k.maxZ - k.minZ]} />

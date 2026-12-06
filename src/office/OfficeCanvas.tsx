@@ -12,6 +12,7 @@ import { useOfficeStore } from '../state/store.ts';
 import { Crowd } from './characters/crowd.ts';
 import { BACKGROUND } from './materials.ts';
 import { getNavGrid } from './nav/index.ts';
+import { DBG } from './debugFlags.ts';
 import { qualityConfig, SceneContext, type SceneCtx, type Variant } from './runtime.ts';
 import { Scene } from './Scene.tsx';
 import { officeString, type OfficeStringKey } from './strings.ts';
@@ -151,7 +152,7 @@ export default function OfficeCanvas({ variant, className }: OfficeCanvasProps) 
             shadows={config.shadows ? { enabled: true, type: THREE.PCFShadowMap } : false}
             frameloop={inView ? 'always' : 'never'}
             camera={{ position: [30, 30, 30], zoom: 30, near: 8, far: 140 }}
-            gl={{ antialias: !config.postFx, powerPreference: 'high-performance', alpha: false, stencil: false }}
+            gl={{ antialias: !config.postFx && !DBG.has('noaa'), powerPreference: 'high-performance', alpha: false, stencil: false }}
             ref={watchCanvas}
             role="img"
             aria-label={officeString(locale, 'canvasLabel')}

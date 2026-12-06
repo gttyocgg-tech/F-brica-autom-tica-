@@ -1,0 +1,17 @@
+node_modules/
+dist/
+dist-pages/
+dist-server/
+coverage/
+*.log
+.DS_Store
+Thumbs.db
+.env
+.env.*
+!.env.example
+# Local runtime data (never commit real sessions/logs)
+.agent-office/
+.agent-office-test/
+events*.jsonl
+# Claude Code local settings
+.claude/settings.local.json

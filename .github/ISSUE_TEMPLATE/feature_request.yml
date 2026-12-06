@@ -1,0 +1,43 @@
+name: Feature request
+description: Suggest an idea or an improvement.
+title: '[Feature]: '
+labels: [enhancement]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem
+      description: What are you trying to do, and what makes it hard today?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed solution
+      description: How should it work? Sketches and mockups are welcome.
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives considered
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options:
+        - 3D office / characters
+        - Office UI (sidebar, panels, settings)
+        - Claude Code integration
+        - Setup / installer
+        - Landing page / docs
+        - Other
+  - type: checkboxes
+    id: principles
+    attributes:
+      label: Project principles
+      description: Agent Office 3D is local-first, has no telemetry and never forwards prompts, tool inputs or file contents.
+      options:
+        - label: This proposal respects these principles.
+          required: true
+        - label: I would like to help implement it.

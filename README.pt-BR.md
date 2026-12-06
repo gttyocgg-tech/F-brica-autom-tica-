@@ -1,0 +1,284 @@
+<div align="center">
+
+<img src="public/favicon.svg" alt="Logo do Agent Office 3D" width="88" height="88" />
+
+# Agent Office 3D
+
+**Your AI agents. Your virtual office.**
+
+Veja seus agentes de IA de programação trabalhando como personagens em um escritório 3D, em tempo
+real — movidos por eventos reais de hooks do Claude Code, inteiramente na sua máquina.
+
+[![Licença: MIT](https://img.shields.io/badge/licen%C3%A7a-MIT-77DD77.svg)](LICENSE)
+[![Node >= 20.19](https://img.shields.io/badge/node-%3E%3D20.19-77DD77?logo=node.js&logoColor=white)](https://nodejs.org/)
+[![CI](https://github.com/vitormenoli/agent-office-3d/actions/workflows/ci.yml/badge.svg)](https://github.com/vitormenoli/agent-office-3d/actions/workflows/ci.yml)
+[![Demo ao vivo](https://img.shields.io/badge/demo-GitHub%20Pages-77DD77)](https://vitormenoli.github.io/agent-office-3d/)
+[![PRs bem-vindos](https://img.shields.io/badge/PRs-bem--vindos-77DD77.svg)](CONTRIBUTING.md)
+
+[English](README.md) · **Português (BR)**
+
+[Demo ao vivo](https://vitormenoli.github.io/agent-office-3d/) ·
+[Início rápido](#início-rápido) ·
+[Integração com Claude Code](docs/claude-code-integration.md) ·
+[Solução de problemas](docs/troubleshooting.md)
+
+</div>
+
+---
+
+![O escritório do Agent Office 3D no modo demonstração com vários agentes do Claude Code e um subagente](docs/screenshots/office.png)
+
+<table>
+  <tr>
+    <td width="50%"><img src="docs/screenshots/agent-panel.png" alt="Painel de detalhes do agente com estado, ferramenta atual e atividade recente" /></td>
+    <td width="50%"><img src="docs/screenshots/landing.png" alt="Página inicial do Agent Office 3D" /></td>
+  </tr>
+</table>
+
+<p align="center"><img src="docs/screenshots/live-claude-code.jpg" alt="Live mode with a real Claude Code session and three subagents" /><br /><sub><b>Modo ao vivo, dados reais:</b> uma sessão real do Claude Code 2.1.336 (agente principal + 3 subagentes <code>Explore</code> em paralelo) capturada durante os testes.</sub></p>
+
+> A documentação detalhada em `docs/` está em inglês. Este README resume tudo o que você precisa em
+> português.
+
+## Por quê
+
+O terminal funciona bem para um agente. Quando você roda várias sessões do Claude Code, cada uma
+criando subagentes, fica difícil saber quem está trabalhando, quem terminou e — principalmente —
+quem está **esperando por você**. O Agent Office 3D transforma cada sessão e subagente em um
+personagem num escritório isométrico, para você entender tudo num relance.
+
+- **Gratuito e de código aberto** (MIT). **Não consome tokens de IA** — só lê eventos de hooks.
+- **Local-first.** Sem telemetria, sem nuvem, sem conta. Nada sai da sua máquina.
+- **Nunca deixa o Claude Code mais lento.** Os hooks são assíncronos, sempre saem com código `0` e
+  não imprimem nada.
+
+## Recursos
+
+- **Tempo real a partir de hooks reais** — sessões, prompts, ferramentas, pedidos de permissão,
+  notificações, subagentes e falhas, transmitidos por um WebSocket local.
+- **Um personagem por agente e subagente** — cada sessão ganha uma mesa e uma cor; subagentes
+  entram ligados ao agente principal, com o título da tarefa, e saem quando terminam.
+- **Estados honestos** — disponível, trabalhando, aguardando, finalizado, erro, desconectado,
+  desconhecido. Erros só vêm de eventos reais de falha; silêncio vira "desconhecido", nunca "erro".
+- **Várias sessões e projetos** — filtre por projeto ou sessão e veja quem precisa de atenção.
+- **Controles de câmera** — girar, aproximar, mover, focar um personagem e segui-lo.
+- **Modo demonstração** — um simulador que roda só no navegador, sempre identificado como
+  **"MODO DEMONSTRAÇÃO — DADOS SIMULADOS"**. O site hospedado roda apenas o modo demonstração.
+- **Inglês e português (BR)** em toda a interface.
+- **Núcleo independente de provedor** — adaptadores para Codex, OpenCode, Gemini CLI e OpenClaw
+  estão no roadmap.
+
+## Início rápido
+
+Requisitos: **Node.js >= 20.19**, **Git** e **Claude Code >= 2.1** para o modo ao vivo (o modo
+demonstração só precisa de um navegador com WebGL). Rodar os testes (`npm test`, `npm run check`)
+exige **Node.js 22.22.2+ ou 24.15+**.
+
+```bash
+git clone https://github.com/vitormenoli/agent-office-3d.git
+cd agent-office-3d
+npm install
+npm run setup
+npm start
+```
+
+Depois abra uma **nova** sessão do Claude Code em qualquer projeto (`claude`). Seu agente entra no
+escritório.
+
+> **Windows:** tudo funciona no PowerShell, Windows Terminal e Git Bash. Se o PowerShell disser
+> `npm.ps1 cannot be loaded because running scripts is disabled`, use `npm.cmd` no lugar
+> (`npm.cmd run setup`). Veja [docs/installation.md](docs/installation.md).
+
+### O que o `npm run setup` faz
+
+1. Verifica a versão do Node.js (>= 20.19).
+2. Compila o app e o serviço local.
+3. Cria `~/.agent-office-3d/config.json` com um **token local aleatório** (nunca impresso).
+4. Detecta o Claude Code e **pergunta** onde instalar os hooks:
+   - **Todos os projetos** — suas configurações de usuário, `~/.claude/settings.json`
+   - **Um projeto** — `<projeto>/.claude/settings.local.json` (configurações pessoais, normalmente
+     ignoradas pelo git; o instalador não edita o `.gitignore`, então confira o `git status` se o
+     arquivo for novo)
+   - **Pular** — instale depois com `npm run hooks:install`, ou use apenas o modo demonstração
+5. Faz **backup** do arquivo em `~/.agent-office-3d/backups/` antes de qualquer mudança e só
+   adiciona entradas marcadas com `--agent-office-3d`. Suas outras configurações e hooks mantêm
+   valores e ordem (o arquivo é regravado como JSON com 2 espaços, então espaçamentos
+   personalizados são normalizados).
+
+Sem interação: `npm run setup -- --yes --scope project --project ../meu-app`.
+
+## Uso
+
+| Comando | O que faz |
+| --- | --- |
+| `npm start` | Inicia o serviço local em `http://127.0.0.1:4317` (somente loopback) e abre `#/office` |
+| `npm run dev` | Desenvolvimento: serviço com reinício automático + Vite com hot reload em `http://127.0.0.1:5173` |
+| `npm run hooks:status` | Onde os hooks estão instalados, caminho da config, se o serviço responde |
+| `npm run hooks:install` | Instala os hooks (`--scope user\|project`, `--project <pasta>`, `--yes`, `--dry-run`) |
+| `npm run hooks:uninstall` | Remove apenas os hooks do Agent Office, com backups |
+| `npm run uninstall` | Remove tudo o que o Agent Office instalou (`--purge-data` apaga também `~/.agent-office-3d`) |
+| `npm run simulate` | Envia eventos claramente **simulados** para um serviço em execução |
+| `npm test` · `npm run lint` · `npm run typecheck` | Verificações de qualidade |
+| `npm run build` · `npm run build:pages` | Build local (`dist/`) · build de demonstração para GitHub Pages (`dist-pages/`) |
+| `npm run check` | Tudo acima, como o CI executa |
+
+No escritório: arraste para girar, use a roda do mouse para aproximar, clique em um personagem para
+ver detalhes e use a barra lateral para filtrar por projeto ou sessão. A barra superior alterna
+entre os modos **ao vivo** e **demonstração** e guarda as configurações (qualidade, animações,
+rótulos, idioma).
+
+## Integração com Claude Code
+
+O Agent Office registra um **hook de comando assíncrono** para cada evento do ciclo de vida
+(14 eventos), que executa `~/.agent-office-3d/bin/claude-code-hook.mjs`. O hook mantém apenas campos
+permitidos e os envia para `http://127.0.0.1:4317/api/events/claude-code` com o seu token local.
+
+| Evento de hook | Estado |
+| --- | --- |
+| `SessionStart` | disponível — um personagem ocupa uma mesa |
+| `UserPromptSubmit`, `PreToolUse`, `PostToolUse` | trabalhando (mostra a ferramenta) |
+| `SubagentStart` | novo personagem ligado ao principal, trabalhando |
+| `PermissionRequest`, `Notification` (permissão / pergunta) | aguardando — precisa de você |
+| `Stop`, `SubagentStop` | finalizado → disponível (subagentes saem) |
+| `PostToolUseFailure` | selo vermelho rápido de "ferramenta falhou" |
+| `StopFailure` | erro (limite de uso, autenticação, cobrança, erro do servidor) |
+| `SessionEnd` | desconectado |
+| 5 min sem eventos enquanto trabalhava | desconhecido — nunca erro |
+
+Detalhes completos (em inglês) em
+**[docs/claude-code-integration.md](docs/claude-code-integration.md)**.
+
+## Modo demonstração
+
+Abra **[a demo hospedada](https://vitormenoli.github.io/agent-office-3d/)** ou, localmente,
+`http://127.0.0.1:4317/#/office?demo=1`. O simulador roda inteiramente no navegador com o mesmo
+motor de estados do serviço, e toda tela mostra **MODO DEMONSTRAÇÃO — DADOS SIMULADOS**. O build do
+GitHub Pages não tem backend e nunca se conecta a nada.
+
+## Privacidade e segurança
+
+- **Nada sai da sua máquina.** Sem telemetria, sem analytics, sem requisições externas em tempo de
+  execução (as fontes vêm no pacote e todos os modelos 3D são gerados por código).
+- **Nunca enviado, nem localmente:** prompts, entradas das ferramentas (comandos, conteúdo de
+  arquivos, edições, buscas, URLs), saídas, mensagens do assistente e de notificações, caminhos de
+  transcrição e mensagens de erro brutas.
+- **Enviado apenas para `127.0.0.1`:** nome do evento, id da sessão, caminho da pasta do projeto (a
+  interface mostra só o nome da pasta), id/tipo do subagente, nome e id de uso da ferramenta,
+  palavras de categoria (origem, motivo, tipo de notificação, modo de permissão), o indicador de
+  interrupção, o nome do modelo, o título da sessão se o Claude Code fornecer um (até 80
+  caracteres), o título da tarefa do subagente (até 100 caracteres) e uma categoria genérica de
+  erro.
+- O serviço escuta em **127.0.0.1**, exige o **token aleatório** para receber eventos, valida
+  **Host** e **Origin** em toda requisição (proteção contra DNS rebinding e requisições de outras
+  páginas) e só aceita `ping` pelo WebSocket.
+
+Veja [docs/privacy.md](docs/privacy.md) e [SECURITY.md](SECURITY.md).
+
+## Configuração
+
+`~/.agent-office-3d/config.json` (o setup grava `version`, `host`, `port` e `token`; adicione
+`shareFileNames` você mesmo para ativar):
+
+```json
+{
+  "version": 1,
+  "host": "127.0.0.1",
+  "port": 4317,
+  "token": "<aleatório, gerado pelo npm run setup>",
+  "shareFileNames": false
+}
+```
+
+`shareFileNames: true` (opcional) envia também o **nome** dos arquivos usados por `Read`, `Edit`,
+`MultiEdit`, `Write` e `NotebookEdit` (ex.: `app.ts`, nunca a pasta).
+
+| Variável de ambiente | Efeito |
+| --- | --- |
+| `AGENT_OFFICE_PORT` | Troca a porta (hook e serviço — defina também onde o Claude Code é iniciado) |
+| `AGENT_OFFICE_HOME` | Usa outra pasta de dados no lugar de `~/.agent-office-3d` (mantenha dentro do seu perfil de usuário) |
+| `AGENT_OFFICE_DISABLED=1` | O hook não faz nada — desliga temporariamente sem desinstalar |
+| `AGENT_OFFICE_DEBUG=1` | O hook imprime diagnósticos curtos no stderr (nunca o conteúdo) |
+| `CLAUDE_CONFIG_DIR` | Pasta de configuração do Claude Code (onde ficam as configurações de usuário) |
+
+## Desinstalar
+
+```bash
+npm run uninstall                  # remove os hooks do Agent Office (com backups) e o script do hook
+npm run uninstall -- --purge-data  # apaga também ~/.agent-office-3d (config, token, backups)
+```
+
+Depois apague a pasta clonada. Detalhes: [docs/uninstall.md](docs/uninstall.md).
+
+## Solução de problemas
+
+- **Nada aparece:** o `npm start` está rodando? Você abriu uma sessão **nova** do Claude Code? Rode
+  `npm run hooks:status` e `/hooks` dentro do Claude Code.
+- **Porta 4317 em uso:** outra instância está rodando, ou troque `port` em
+  `~/.agent-office-3d/config.json` (o hook, o serviço e o proxy de desenvolvimento leem esse valor).
+  `AGENT_OFFICE_PORT` também funciona, mas precisa estar definida também no ambiente que inicia o
+  Claude Code — senão o hook continua enviando para a 4317.
+- **Os hooks rodam mas nada chega:** o `node` precisa estar no `PATH` do shell que o Claude Code
+  usa para hooks. Investigue com `AGENT_OFFICE_DEBUG=1`.
+- **Tela preta:** o WebGL está desativado — ative a aceleração por hardware.
+
+Mais em [docs/troubleshooting.md](docs/troubleshooting.md).
+
+## Arquitetura
+
+```
+Claude Code ──hook (assíncrono)──► claude-code-hook.mjs ──POST + token──► serviço local (127.0.0.1:4317)
+                                                                               │ adaptador → OfficeEngine
+                                                                               ▼
+                                         escritório 3D (React Three Fiber) ◄── WebSocket /ws
+```
+
+| Caminho | Papel |
+| --- | --- |
+| `integrations/claude-code/hook.mjs` | Script de hook sem dependências (whitelist + sanitização + POST) |
+| `server/` | Serviço Node local: `node:http` + `ws`, verificações de segurança, adaptadores |
+| `server/adapters/` | Adaptadores de provedores → `NormalizedEvent` |
+| `shared/engine.ts` | Máquina de estados `OfficeEngine`, compartilhada pelo serviço e pela demo |
+| `shared/protocol.ts` | Tipos de eventos, snapshots e mensagens do WebSocket |
+| `src/` | App React: página inicial, interface do escritório, cena 3D, fontes de dados, i18n |
+| `scripts/` | setup, start, dev, instalador de hooks, desinstalação, simulador |
+
+Aprofundamento: [docs/architecture.md](docs/architecture.md) · adaptadores:
+[docs/adapters.md](docs/adapters.md).
+
+## Roadmap
+
+- [x] Adaptador do Claude Code com subagentes, escritório 3D, modo demonstração, EN/PT-BR (v0.1)
+- [ ] Adaptadores para Codex, OpenCode, Gemini CLI e OpenClaw
+- [ ] Layouts de escritório e personalização de personagens
+- [ ] Replay / linha do tempo das sessões
+- [ ] Notificações opcionais quando um agente espera por você
+
+Ideias são bem-vindas nas [issues](https://github.com/vitormenoli/agent-office-3d/issues).
+
+## Contribuindo
+
+Contribuições de qualquer tamanho são bem-vindas — bugs, adaptadores, traduções, objetos para o
+escritório, documentação. Leia o [CONTRIBUTING.md](CONTRIBUTING.md) e o
+[Código de Conduta](CODE_OF_CONDUCT.md) e rode `npm run check` antes de abrir um pull request.
+
+## Agradecimentos
+
+Inspirado conceitualmente no Claw3D e em jogos de simulação de escritório — com identidade própria;
+nenhum código ou asset de terceiros foi copiado. Feito com React, three.js, React Three Fiber, drei,
+zustand, Tailwind CSS, Vite e ws. Fontes: Space Grotesk e JetBrains Mono (SIL OFL 1.1). Veja
+[ATTRIBUTIONS.md](ATTRIBUTIONS.md).
+
+## Autor e comunidade
+
+Criado por **Vitor Menoli** — [vitormenoli.com](https://vitormenoli.com/) ·
+[GitHub @vitormenoli](https://github.com/vitormenoli) ·
+[Discord da comunidade](https://discord.gg/bMq8GC7dJV)
+
+Se o Agent Office 3D for útil para você, uma estrela no GitHub ajuda muito.
+
+## Licença
+
+[MIT](LICENSE) © 2026 Vitor Menoli
+
+O Agent Office 3D é um projeto independente de código aberto, não afiliado, endossado nem
+patrocinado pela Anthropic. "Claude" e "Claude Code" são marcas registradas da Anthropic, PBC.

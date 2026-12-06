@@ -1,0 +1,89 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: test (${{ matrix.os }}, ${{ matrix.node }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            node: 22
+          - os: ubuntu-latest
+            node: 24
+          - os: windows-latest
+            node: 22
+    env:
+      # Never open a browser or probe a real Claude Code install from CI.
+      AGENT_OFFICE_NO_OPEN: '1'
+      AGENT_OFFICE_SKIP_CLAUDE_CHECK: '1'
+    steps:
+      - name: Keep LF line endings on Windows
+        if: runner.os == 'Windows'
+        run: git config --global core.autocrlf false
+
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Typecheck
+        run: npm run typecheck
+
+      - name: Test
+        run: npm test
+
+      - name: Build (local app + service)
+        run: npm run build
+
+      - name: Build (GitHub Pages demo)
+        run: npm run build:pages
+
+  # The app's minimum (engines: >=20.19) is older than the test toolchain's (vitest 5 / jsdom 31
+  # need 22.22.2+ / 24.15+), so on the minimum only the end-user path is checked: install + build.
+  runtime-min:
+    name: runtime (ubuntu-latest, 20.19)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      AGENT_OFFICE_NO_OPEN: '1'
+      AGENT_OFFICE_SKIP_CLAUDE_CHECK: '1'
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20.19'
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build (local app + service)
+        run: npm run build
+
+      - name: Build (GitHub Pages demo)
+        run: npm run build:pages

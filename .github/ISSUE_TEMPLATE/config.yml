@@ -1,0 +1,11 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Security vulnerability
+    url: https://github.com/vitormenoli/agent-office-3d/security/advisories/new
+    about: Please report security issues privately, never in a public issue.
+  - name: Community Discord
+    url: https://discord.gg/bMq8GC7dJV
+    about: Questions, ideas and show-and-tell.
+  - name: Troubleshooting guide
+    url: https://github.com/vitormenoli/agent-office-3d/blob/main/docs/troubleshooting.md
+    about: Most setup problems (port in use, hooks not firing, WebGL) are covered here.

@@ -1,0 +1,53 @@
+name: Adapter request
+description: Ask for (or propose) support for another AI coding agent.
+title: '[Adapter]: '
+labels: [adapter, enhancement]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Adapters turn a provider's events into Agent Office `NormalizedEvent`s.
+        Read [docs/adapters.md](https://github.com/vitormenoli/agent-office-3d/blob/main/docs/adapters.md) first.
+        Planned: Codex, OpenCode, Gemini CLI, OpenClaw.
+  - type: input
+    id: provider
+    attributes:
+      label: Agent / provider
+      placeholder: e.g. Codex CLI, OpenCode, Gemini CLI, OpenClaw, Aider...
+    validations:
+      required: true
+  - type: input
+    id: link
+    attributes:
+      label: Link to the project or its docs
+    validations:
+      required: true
+  - type: textarea
+    id: events
+    attributes:
+      label: How can we observe it?
+      description: Hooks, plugins, event streams, log files, an SDK... Which lifecycle events exist (session start/end, prompt, tool start/end, permission/waiting, subagents, errors)?
+    validations:
+      required: true
+  - type: textarea
+    id: sample
+    attributes:
+      label: Sample payloads (anonymized)
+      description: Remove prompts, file contents, commands, paths and ids you consider private.
+      render: json
+  - type: dropdown
+    id: os
+    attributes:
+      label: Platforms you use it on
+      multiple: true
+      options:
+        - Windows
+        - macOS
+        - Linux
+  - type: checkboxes
+    id: help
+    attributes:
+      label: Contribution
+      options:
+        - label: I can help test this adapter.
+        - label: I would like to implement this adapter.

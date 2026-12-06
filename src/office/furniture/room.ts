@@ -31,13 +31,14 @@ const T = WALL.thickness;
 const H = WALL.height;
 
 export function buildRoom(kit: Kit): void {
-  // Floating slab (two tiers for a chunky diorama base)
+  // Floating slab (two tiers for a chunky diorama base). Its top sits 3 cm below the floor plane:
+  // a 2 mm gap z-fights (flickers) on mobile GPUs with low depth precision.
   const sw = SLAB.maxX - SLAB.minX;
   const sd = SLAB.maxZ - SLAB.minZ;
   const scx = (SLAB.maxX + SLAB.minX) / 2;
   const scz = (SLAB.maxZ + SLAB.minZ) / 2;
-  kit.box('matte', '#2b2723', sw, SLAB.thickness, sd, scx, -SLAB.thickness / 2 - 0.002, scz, { cast: false });
-  kit.box('matte', '#1b1a18', sw - 0.5, 0.25, sd - 0.5, scx, -SLAB.thickness - 0.125, scz, { cast: false });
+  kit.box('matte', '#2b2723', sw, SLAB.thickness, sd, scx, -SLAB.thickness / 2 - 0.03, scz, { cast: false });
+  kit.box('matte', '#1b1a18', sw - 0.5, 0.25, sd - 0.5, scx, -SLAB.thickness - 0.155, scz, { cast: false });
   // warm wood trim along the open front edges
   kit.box('satin', PALETTE.walnut, 0.06, 0.06, sd, SLAB.maxX - 0.03, -0.028, scz, { cast: false });
   kit.box('satin', PALETTE.walnut, sw, 0.06, 0.06, scx, -0.028, SLAB.maxZ - 0.03, { cast: false });

@@ -155,4 +155,25 @@ describe('/api/fabrica', () => {
       await srv.close();
     }
   });
+
+  it('keys: admin only, value never comes back', async () => {
+    const VIEW = 'v'.repeat(32);
+    const srv = await startServer({
+      port: 0, host: '0.0.0.0', token: TOKEN, viewToken: VIEW, staticDir: null, quiet: true,
+      allowRemote: true, allowedHosts: ['office.example'], factoryDir: dir,
+    });
+    try {
+      const h = (tok?: string) => ({ host: `office.example:${srv.port}`, 'content-type': 'application/json', ...(tok ? { [TOKEN_HEADER]: tok } : {}) });
+      expect((await rawRequest(srv.port, { path: '/api/fabrica/chaves', headers: h(VIEW) })).status).toBe(403);
+      const put = await rawRequest(srv.port, { method: 'PUT', path: '/api/fabrica/chaves/youtube', headers: h(TOKEN), body: JSON.stringify({ valor: 'AIza-segredo-7777' }) });
+      expect(put.status).toBe(200);
+      const list = await rawRequest(srv.port, { path: '/api/fabrica/chaves', headers: h(TOKEN) });
+      expect(list.body).not.toContain('segredo');
+      expect(JSON.parse(list.body).chaves.find((k: { id: string }) => k.id === 'youtube').final).toBe('7777');
+      const del = await rawRequest(srv.port, { method: 'DELETE', path: '/api/fabrica/chaves/youtube', headers: h(TOKEN) });
+      expect(del.status).toBe(200);
+    } finally {
+      await srv.close();
+    }
+  });
 });

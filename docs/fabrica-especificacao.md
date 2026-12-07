@@ -49,6 +49,13 @@ Estado: **parte visual feita em modo demo (simulado)**. O servidor de agentes ai
 - Botão **Conversa** (acima de Pastas): fala com todos ou com um agente (ex.: "Publicador, programe uma semana"). Os agentes avisam no chat quando algo falha (ex.: API do YouTube). Respostas simuladas por enquanto; as mensagens ficam guardadas para o servidor ler.
 - Novo agente **Publicador** (título, descrição, capa, postagem). Por enquanto só prepara; privado até o usuário liberar.
 
+## Cofre de chaves (feito)
+- Configurações → Ferramentas: entra como administrador (token principal), vê o status de cada API (só os 4 últimos caracteres), **adiciona, troca ou remove** chaves, e cadastra **outra API** com nome livre.
+- Servidor: `server/factory/vault.ts`, criptografia AES-256-GCM em `<pasta da fábrica>/_cofre/chaves.json` (permissão 600). Rotas `/api/fabrica/chaves` exigem o token de administrador, inclusive para ler o status; o valor nunca volta ao painel.
+- Chave de criptografia: `FABRICA_VAULT_SECRET` (se existir) ou o token principal. Se o segredo mudar, as chaves salvas não abrem mais (é preciso cadastrar de novo).
+- ElevenLabs e Gemini vêm injetadas pela Railway e aparecem como "conectada na Railway".
+- Falta: os agentes usarem as chaves (`KeyVault.get`) e o painel dizer qual agente usa qual.
+
 ## Falta fazer
 1. Um painel por canal (link e token próprios).
 2. Ligar o painel ao servidor de pastas (hoje **+ Canal** e **Prontos** ainda são locais/demo), zip de download, cofre de chaves.

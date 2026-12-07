@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react';
 import { useT } from '../i18n/index.ts';
 import { DEFAULT_SETTINGS, useOfficeStore, type Locale, type Quality } from '../state/store.ts';
+import { KeysSection } from '../factory/KeysSection.tsx';
 import { useRestoreFocus } from './hooks.ts';
 import { IconClose } from './icons.tsx';
 import { Kbd, Segmented, Switch } from './ui.tsx';
@@ -13,15 +14,6 @@ const SHORTCUTS: [string, string][] = [
   ['← ↑ → ↓', 'app.shortcuts.pan'],
   ['F', 'app.shortcuts.fullscreen'],
   ['Esc', 'app.shortcuts.escape'],
-];
-
-/** Estado planejado das integrações (nenhuma é chamada ainda). */
-const TOOLS: [string, string, boolean][] = [
-  ['ElevenLabs', 'conectada na Railway', true],
-  ['Gemini', 'conectada na Railway', true],
-  ['Hub de IA (API)', 'sem chave', false],
-  ['YouTube API', 'sem chave', false],
-  ['Banco de imagens livres', 'sem chave', false],
 ];
 
 export function SettingsPopover({ onClose, mode }: { onClose: () => void; mode: 'live' | 'demo' }) {
@@ -143,24 +135,9 @@ export function SettingsPopover({ onClose, mode }: { onClose: () => void; mode: 
 
         <div className="py-2">
           <p className="mb-2 font-mono text-[10px] tracking-wide text-ink-400 uppercase">Ferramentas</p>
-          <ul className="grid gap-1.5">
-            {TOOLS.map(([name, status, on]) => (
-              <li key={name} className="flex items-center justify-between gap-2 text-xs text-ink-300">
-                <span>{name}</span>
-                <span className={on ? 'font-mono text-[11px] text-state-available' : 'font-mono text-[11px] text-ink-400'}>{status}</span>
-              </li>
-            ))}
-          </ul>
-          <button
-            type="button"
-            disabled
-            title="O cadastro de chaves precisa do servidor da fábrica (próxima etapa)"
-            className="mt-2 w-full rounded-md border border-ink-700 px-2 py-1.5 text-xs text-ink-400 opacity-60"
-          >
-            + Adicionar API (em breve)
-          </button>
+          <KeysSection />
           <p className="mt-1.5 text-[10px] leading-snug text-ink-400">
-            As chaves ficarão só no servidor, escondidas, e só o administrador poderá trocá-las.
+            As chaves ficam só no servidor, criptografadas. O painel nunca mostra o valor, só os 4 últimos caracteres.
           </p>
         </div>
 

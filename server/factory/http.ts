@@ -10,15 +10,20 @@
  *   PUT  /api/fabrica/canais/:c/videos/:v/arquivo?agente=..&caminho=..  (admin)  corpo = bytes do arquivo
  *   POST /api/fabrica/canais/:c/videos/:v/etapa                    (admin)  {"agente","status","nota"}
  *   POST /api/fabrica/canais/:c/mordomo/organizar                  (admin)  "ajeitar"
+ *   GET    /api/fabrica/chaves                                      (admin)  só status (nunca o valor)
+ *   PUT    /api/fabrica/chaves/:servico                            (admin)  {"valor","nome"}  cadastra ou troca
+ *   DELETE /api/fabrica/chaves/:servico                            (admin)  remove
  *
  * "ver" = token de visualização; "admin" = o token principal (o mesmo do ingest).
  */
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { readBody } from '../core/body.ts';
 import { FactoryError, MAX_FILE_BYTES, type FactoryStore, type StageStatus } from './store.ts';
+import type { KeyVault } from './vault.ts';
 
 export interface FactoryHttpContext {
   store: FactoryStore;
+  vault?: KeyVault;
   viewAllowed: (req: IncomingMessage, search: string) => boolean;
   isAdmin: (req: IncomingMessage) => boolean;
   sendJson: (res: ServerResponse, status: number, body: unknown, headers?: Record<string, string>) => void;
@@ -72,6 +77,24 @@ export async function handleFactory(
   }
   const p = parts as string[];
   const reading = method === 'GET' || method === 'HEAD';
+  if (p[0] === 'chaves') {
+    // Chaves: tudo exige o token de administrador, até a leitura do status.
+    if (!ctx.isAdmin(req)) return sendJson(res, 403, { error: 'forbidden' }), true;
+    if (!ctx.vault) return sendJson(res, 503, { error: 'cofre_indisponivel' }), true;
+    res.setHeader('Cache-Control', 'no-store');
+    try {
+      if (p.length === 1 && reading) return sendJson(res, 200, { chaves: ctx.vault.list() }), true;
+      if (p.length === 2 && method === 'PUT') {
+        const b = await readJson(req);
+        return sendJson(res, 200, { chave: ctx.vault.set(p[1], str(b.valor), str(b.nome)) }), true;
+      }
+      if (p.length === 2 && method === 'DELETE') return ctx.vault.remove(p[1]), sendJson(res, 200, { ok: true }), true;
+    } catch (e) {
+      if (e instanceof FactoryError) return sendJson(res, status(e), { error: e.code, message: e.message }), true;
+      throw e;
+    }
+    return sendJson(res, 405, { error: 'method_not_allowed' }), true;
+  }
   if (reading ? !ctx.viewAllowed(req, search) : !ctx.isAdmin(req)) {
     sendJson(res, reading ? 401 : 403, { error: reading ? 'unauthorized' : 'forbidden' });
     return true;

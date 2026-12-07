@@ -42,6 +42,7 @@ import {
 import { createStaticHandler } from './core/static.ts';
 import { handleFactory } from './factory/http.ts';
 import { FactoryStore } from './factory/store.ts';
+import { KeyVault } from './factory/vault.ts';
 import { createWsHub, rejectUpgrade } from './core/ws-hub.ts';
 import { SERVER_NAME, SERVER_VERSION } from './version.ts';
 
@@ -199,6 +200,14 @@ export async function startServer(opts: StartServerOptions): Promise<RunningServ
       logger.error('não foi possível abrir a pasta da fábrica; rotas /api/fabrica desligadas');
     }
   }
+  let vault: KeyVault | undefined;
+  if (factory && token) {
+    try {
+      vault = new KeyVault(factory.root, process.env.FABRICA_VAULT_SECRET || token);
+    } catch {
+      logger.error('não foi possível abrir o cofre de chaves');
+    }
+  }
   const isAdmin = (req: IncomingMessage): boolean => tokensEqual(headerValue(req.headers[TOKEN_HEADER]), token);
 
   let boundPort = requestedPort;
@@ -298,7 +307,7 @@ export async function startServer(opts: StartServerOptions): Promise<RunningServ
     }
     if (factory && pathname.startsWith('/api/fabrica/')) {
       if (!limiter.take()) return sendError(res, 429, 'rate_limited', { 'Retry-After': String(limiter.retryAfterSeconds()) });
-      await handleFactory({ store: factory, viewAllowed, isAdmin, sendJson }, req, res, pathname, search);
+      await handleFactory({ store: factory, vault, viewAllowed, isAdmin, sendJson }, req, res, pathname, search);
       return;
     }
     const m = /^\/api\/events\/([^/]+)$/.exec(pathname);

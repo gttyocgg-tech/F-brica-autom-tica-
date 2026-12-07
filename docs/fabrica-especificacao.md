@@ -94,3 +94,11 @@ Pontos de atenção: a política de `slots.ts` (3 horários fixos, máx. 2/dia, 
 
 - **Rotas de projetos OAuth** (`routes-projects.ts`): criar/ativar projeto Google, definir client secret (vai para o cofre), vincular a canal, iniciar/concluir OAuth, cota e retenção por canal. Só admin. Ainda não montadas no `http.ts` (dependem do Postgres).
 - **Detecção de quedas** (`detectDrops` em `retention.ts`) agora é função pura, com testes (`tests/retention-drops.test.ts`, `tests/originality.test.ts`).
+
+## API v1 (inativa até ligar o Postgres)
+
+- `http-kit.ts`: erros RFC 9457 com `code`, token por escopo (`read/write/publish/admin`) e por canal, limite por minuto, `Idempotency-Key` (com `abort()` para liberar após falha), paginação por cursor, ETag/If-Match, validação de corpo (`shape`/`f`).
+- `routes-v1.ts`: listar vídeos, iniciar render (202), publicar (YouTube com cota e trava), reprogramar (exige If-Match).
+- `routes-tokens.ts`: emitir (o token cru aparece uma única vez) e revogar.
+- `routes-events.ts`: SSE com `emitir()`.
+- Migração `005_api.sql`: `api_tokens`, `idempotency_keys`, `api_events` e colunas `state/description/tags/language` em `videos`.

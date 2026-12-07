@@ -172,4 +172,57 @@ describe.skipIf(!URL)('fábrica com Postgres', () => {
     expect((await storageReport()).find((r) => r.tier === 'thumb')?.gb).toBeGreaterThanOrEqual(2);
     expect((await diskReport(os.tmpdir())).freeGb).toBeGreaterThan(0);
   });
+
+  it('token: emite, autentica por escopo e canal, revoga', async () => {
+    const { criarToken, revogarToken } = await import('../server/factory/routes-tokens.ts');
+    const { authenticate, channelScope } = await import('../server/factory/http-kit.ts');
+    const ch = (await pool.query<{ id: string }>(`INSERT INTO channels (name) VALUES ('api') RETURNING id`)).rows[0].id;
+
+    const r = await criarToken({ body: { label: 'painel', scopes: 'read', canal: ch } });
+    const { id, token } = r.body as { id: string; token: string };
+    expect(token).toMatch(/^fab_/);
+
+    const a = await authenticate(`Bearer ${token}`, ['read']);
+    expect('tokenId' in a && channelScope(a, ch)).toBe(true);
+    expect('tokenId' in a && channelScope(a, '00000000-0000-0000-0000-000000000000')).toBe(false);
+    expect('status' in (await authenticate(`Bearer ${token}`, ['publish']))).toBe(true); // 403
+    expect('status' in (await authenticate('Bearer errado', ['read']))).toBe(true); // 401
+    expect('status' in (await authenticate(undefined, ['read']))).toBe(true);
+
+    expect((await revogarToken(id)).status).toBe(204);
+    expect('status' in (await authenticate(`Bearer ${token}`, ['read']))).toBe(true);
+    expect((await revogarToken(id)).status).toBe(404);
+  });
+
+  it('idempotência: repete resposta, recusa corpo diferente, libera após falha', async () => {
+    const { idempotency } = await import('../server/factory/http-kit.ts');
+    const tok = (await pool.query<{ id: string }>(`INSERT INTO api_tokens (label, token_hash) VALUES ('i',$1) RETURNING id`, [randomUUID()])).rows[0].id;
+    const auth = { tokenId: tok, scopes: ['write' as const], channelId: null };
+    const key = 'chave-idempotente-0001';
+
+    const a = await idempotency(auth, key, 'R', { x: 1 });
+    expect('commit' in a && !('replay' in a && a.replay)).toBe(true);
+    const concorrente = await idempotency(auth, key, 'R', { x: 1 });
+    expect('error' in concorrente && concorrente.error.status).toBe(409); // em andamento
+    if ('commit' in a) await a.commit(201, { ok: 1 });
+
+    const b = await idempotency(auth, key, 'R', { x: 1 });
+    expect('replay' in b && b.replay?.status).toBe(201);
+    const c = await idempotency(auth, key, 'R', { x: 2 });
+    expect('error' in c && c.error.status).toBe(409);
+
+    const k2 = 'chave-idempotente-0002';
+    const d = await idempotency(auth, k2, 'R', { y: 1 });
+    if ('abort' in d) await d.abort();
+    const e = await idempotency(auth, k2, 'R', { y: 1 });
+    expect('commit' in e && !('error' in e)).toBe(true);
+  });
+
+  it('eventos: emitir grava e a leitura respeita o canal', async () => {
+    const { emitir } = await import('../server/factory/routes-events.ts');
+    const ch = (await pool.query<{ id: string }>(`INSERT INTO channels (name) VALUES ('ev') RETURNING id`)).rows[0].id;
+    await emitir(ch, 'video.pronto', { v: 1 });
+    const { rows } = await pool.query(`SELECT kind, payload FROM api_events WHERE channel_id = $1`, [ch]);
+    expect(rows[0]).toEqual({ kind: 'video.pronto', payload: { v: 1 } });
+  });
 });

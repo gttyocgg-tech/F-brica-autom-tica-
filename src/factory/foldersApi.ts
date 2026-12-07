@@ -1,5 +1,6 @@
 /** Leitura das pastas no servidor (modo ao vivo). Usa o token de visualização guardado no navegador. */
 import { loadViewToken } from '../data/viewToken.ts';
+import { getAdminToken } from './keysApi.ts';
 import { manifestToVideo, type FolderVideo, type ServerManifest } from './folders.ts';
 
 function headers(): HeadersInit {
@@ -28,4 +29,16 @@ export function downloadUrl(channelId: string, videoId: string, path: string): s
   const t = loadViewToken();
   const q = `caminho=${encodeURIComponent(path)}${t ? `&token=${encodeURIComponent(t)}` : ''}`;
   return `/api/fabrica/canais/${encodeURIComponent(channelId)}/videos/${encodeURIComponent(videoId)}/arquivo?${q}`;
+}
+
+/** "Ajeitar": o Mordomo confere as pastas do canal. Precisa da senha de administrador. */
+export async function tidyChannel(channelId: string): Promise<{ repaired: string[]; purged: string[] }> {
+  const res = await fetch(`/api/fabrica/canais/${encodeURIComponent(channelId)}/mordomo/organizar`, {
+    method: 'POST',
+    cache: 'no-store',
+    headers: { 'x-agent-office-token': getAdminToken() },
+  });
+  if (res.status === 401 || res.status === 403) throw new Error('Entre como administrador em Configurações → Ferramentas para usar o Ajeitar.');
+  if (!res.ok) throw new Error('O Mordomo não conseguiu ajeitar agora.');
+  return (await res.json()) as { repaired: string[]; purged: string[] };
 }

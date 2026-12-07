@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { cx } from '../app/ui.tsx';
-import { DEMO_FOLDER_VIDEOS, formatSize, matchesKind, visibleFolders, type FileKind, type FolderVideo } from './folders.ts';
-import { downloadUrl, fetchServerFolders } from './foldersApi.ts';
+import { DEMO_FOLDER_VIDEOS, formatSize, matchesKind, tidySummary, visibleFolders, type FileKind, type FolderVideo } from './folders.ts';
+import { downloadUrl, fetchServerFolders, tidyChannel } from './foldersApi.ts';
 import { ROLES } from './roles.ts';
 
 const FILTERS: { id: FileKind | 'todos'; label: string }[] = [
@@ -19,6 +19,8 @@ export function FoldersPanel({ mode, onClose }: { mode: 'live' | 'demo'; onClose
   const [error, setError] = useState('');
   const [filter, setFilter] = useState<FileKind | 'todos'>('todos');
   const [channel, setChannel] = useState<string | null>(null);
+  const [tidyMsg, setTidyMsg] = useState('');
+  const [tidying, setTidying] = useState(false);
   const demo = mode === 'demo';
 
   useEffect(() => {
@@ -35,11 +37,34 @@ export function FoldersPanel({ mode, onClose }: { mode: 'live' | 'demo'; onClose
   const channels = useMemo(() => [...new Map((videos ?? []).map((v) => [v.channelId, v.channelName])).entries()], [videos]);
   const shown = (videos ?? []).filter((v) => !channel || v.channelId === channel);
 
+  const tidy = async () => {
+    if (demo) return setTidyMsg('Mordomo (exemplo): tudo certo, não tinha nada para ajeitar. No modo Ao vivo eu confiro as pastas de verdade.');
+    setTidying(true);
+    try {
+      const ids = channel ? [channel] : channels.map(([id]) => id);
+      const total = { repaired: [] as string[], purged: [] as string[] };
+      for (const id of ids) {
+        const r = await tidyChannel(id);
+        total.repaired.push(...r.repaired);
+        total.purged.push(...r.purged);
+      }
+      setTidyMsg(tidySummary(total));
+      setVideos(await fetchServerFolders());
+    } catch (e) {
+      setTidyMsg(e instanceof Error ? e.message : 'O Mordomo não conseguiu ajeitar agora.');
+    } finally {
+      setTidying(false);
+    }
+  };
+
   return (
     <div className="absolute inset-0 z-[65] flex flex-col bg-ink-950/95" role="dialog" aria-modal="true" aria-label="Pastas dos agentes">
       <div className="flex items-center gap-2 border-b border-ink-700 px-3 py-2.5">
         <h2 className="font-mono text-xs tracking-wide text-brand">&gt; pastas</h2>
-        <button type="button" onClick={onClose} aria-label="Fechar pastas" className="ml-auto rounded px-2 py-1 text-sm text-ink-300 hover:text-ink-100">
+        <button type="button" onClick={() => void tidy()} disabled={tidying} className="ml-auto rounded-md border border-brand/60 bg-brand/10 px-2.5 py-1 text-xs text-brand hover:bg-brand/20 disabled:opacity-50">
+          {tidying ? 'Ajeitando…' : 'Ajeitar'}
+        </button>
+        <button type="button" onClick={onClose} aria-label="Fechar pastas" className="rounded rounded px-2 py-1 text-sm text-ink-300 hover:text-ink-100">
           ✕
         </button>
       </div>
@@ -47,6 +72,11 @@ export function FoldersPanel({ mode, onClose }: { mode: 'live' | 'demo'; onClose
         {demo && (
           <p className="mb-2 rounded border border-dashed border-state-waiting/60 px-2 py-1 font-mono text-[10px] text-state-waiting">
             SIMULADO · exemplo de como as pastas aparecem. O download só funciona no modo Ao vivo, com arquivos de verdade.
+          </p>
+        )}
+        {tidyMsg && (
+          <p role="status" className="mb-2 rounded border border-brand/40 bg-brand/10 px-2 py-1.5 text-[11px] text-ink-100">
+            {tidyMsg}
           </p>
         )}
         <p className="mb-3 text-[11px] leading-snug text-ink-400">

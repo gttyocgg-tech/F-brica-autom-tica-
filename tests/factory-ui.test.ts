@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import { DEMO_FOLDER_VIDEOS, kindOf, manifestToVideo, matchesKind, visibleFolders } from '../src/factory/folders.ts';
+import { tidySummary, DEMO_FOLDER_VIDEOS, kindOf, manifestToVideo, matchesKind, visibleFolders } from '../src/factory/folders.ts';
 import { factoryProfiles, roleOfKey } from '../src/factory/roles.ts';
 import { replyFor, resetChat, getMessages, sendMessage } from '../src/factory/chat.ts';
 import { clearSchedule, formatSchedule, getSchedules, resetSchedules, setSchedule, uploadAt } from '../src/factory/schedule.ts';
@@ -77,5 +77,12 @@ describe('chat', () => {
     expect(sendMessage('todos', '   ')).toBe(false);
     expect(replyFor('publicador', 'a api do youtube falhou').alert).toBe(true);
     resetChat();
+  });
+});
+
+describe('tidySummary', () => {
+  it('describes what the Mordomo did', () => {
+    expect(tidySummary({ repaired: [], purged: [] })).toContain('tudo certo');
+    expect(tidySummary({ repaired: ['a/b'], purged: ['1__x', '2__y'] })).toBe('Mordomo: recriei 1 pasta que estava faltando e esvaziei 2 itens da lixeira com mais de 7 dias.');
   });
 });

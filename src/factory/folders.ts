@@ -130,3 +130,11 @@ export function manifestToVideo(channelName: string, m: ServerManifest): FolderV
   });
   return { channelId: m.channel, channelName, videoId: m.id, title: m.title, folders };
 }
+
+/** Texto do Mordomo depois de "Ajeitar". */
+export function tidySummary(r: { repaired: string[]; purged: string[] }): string {
+  const parts: string[] = [];
+  if (r.repaired.length) parts.push(`recriei ${r.repaired.length} pasta${r.repaired.length > 1 ? 's' : ''} que estava${r.repaired.length > 1 ? 'm' : ''} faltando`);
+  if (r.purged.length) parts.push(`esvaziei ${r.purged.length} ${r.purged.length > 1 ? 'itens' : 'item'} da lixeira com mais de 7 dias`);
+  return parts.length ? `Mordomo: ${parts.join(' e ')}.` : 'Mordomo: tudo certo, não tinha nada para ajeitar.';
+}

@@ -24,6 +24,17 @@ export function formatElapsed(ms: number): string {
   return `${Math.floor(h / 24)}d`;
 }
 
+/** Cronômetro: "05:07" ou "1:02:03". Nunca negativo. */
+export function formatStopwatch(ms: number): string {
+  const total = Math.max(0, Math.floor(ms / 1000));
+  const h = Math.floor(total / 3600);
+  const m = Math.floor((total % 3600) / 60);
+  const s = total % 60;
+  const mm = String(m).padStart(2, '0');
+  const ss = String(s).padStart(2, '0');
+  return h > 0 ? `${h}:${mm}:${ss}` : `${mm}:${ss}`;
+}
+
 /** "just now" / "5s ago" / "há 5s". */
 export function formatAgo(t: TFn, ts: number, now: number): string {
   const ms = now - ts;

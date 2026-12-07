@@ -1,8 +1,9 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Html } from '@react-three/drei';
 import { useFrame } from '@react-three/fiber';
 import type * as THREE from 'three';
 import type { AgentSnapshot, AgentState } from '../../../shared/protocol.ts';
+import { formatStopwatch } from '../../app/format.ts';
 import { useT } from '../../i18n/index.ts';
 import { useOfficeStore } from '../../state/store.ts';
 import type { AgentSim } from './crowd.ts';
@@ -34,6 +35,25 @@ const EXPANDED_Z: [number, number] = [40, 31];
 /** States that need the user's attention keep their text even in the compact tag. */
 const LOUD_STATES: ReadonlySet<AgentState> = new Set(['waiting', 'error']);
 
+/** Cronômetro do trabalho: só existe (e só conta) enquanto o agente está trabalhando; ao terminar, some. */
+function WorkTimer({ since }: { since: number }) {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    setNow(Date.now());
+    const id = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(id);
+  }, [since]);
+  return (
+    <span
+      role="timer"
+      aria-label="Tempo de trabalho"
+      className="mt-0.5 rounded-full border border-state-working/40 bg-ink-900/85 px-2 py-0.5 font-mono text-[10px] leading-none tabular-nums text-state-working"
+    >
+      {formatStopwatch(now - since)}
+    </span>
+  );
+}
+
 interface Props {
   agent: AgentSnapshot;
   sim: AgentSim<AgentSnapshot>;
@@ -61,13 +81,14 @@ export function AgentLabel({ agent, sim, selected, hovered, y }: Props) {
   const expanded = selected || hovered;
   const showState = expanded || LOUD_STATES.has(agent.state);
   const showTool = expanded && agent.state === 'working' && !!agent.currentTool;
+  const showTimer = agent.state === 'working' && agent.stateSince > 0;
   const name = agent.name.length > 22 ? `${agent.name.slice(0, 21)}…` : agent.name;
   const stateText = t(`state.${agent.state}`);
 
   // Content changed → re-measure on the next frame.
   useEffect(() => {
     dirty.current = true;
-  }, [name, stateText, showState, showTool, agent.currentTool, selected]);
+  }, [name, stateText, showState, showTool, showTimer, agent.currentTool, selected]);
 
   useEffect(
     () => () => {
@@ -130,6 +151,7 @@ export function AgentLabel({ agent, sim, selected, hovered, y }: Props) {
               )}
               {showTool && <span className="max-w-30 truncate font-mono text-[10px] text-ink-300">{agent.currentTool}</span>}
             </button>
+            {showTimer && <WorkTimer since={agent.stateSince} />}
             <span className="-mt-px h-1.5 w-px bg-white/25" />
           </div>
         </div>

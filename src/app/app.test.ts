@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { AgentSnapshot, NormalizedEventKind } from '../../shared/protocol.ts';
 import { appMessages } from '../i18n/app.ts';
 import { commonMessages } from '../i18n/common.ts';
-import { activityText, formatAgo, formatClock, formatElapsed, labelFor, reasonLabel, secondsUntil, type Lookup, type TFn } from './format.ts';
+import { activityText, formatAgo, formatClock, formatElapsed, formatStopwatch, labelFor, reasonLabel, secondsUntil, type Lookup, type TFn } from './format.ts';
 import { activityMatches, filterOptions, groupAgents } from './grouping.ts';
 import { shortcutFor } from './useKeyboardShortcuts.ts';
 
@@ -105,6 +105,11 @@ describe('format helpers', () => {
   it('formats clock and elapsed times', () => {
     const d = new Date(2026, 0, 2, 3, 4, 5).getTime();
     expect(formatClock(d)).toBe('03:04:05');
+    expect(formatStopwatch(0)).toBe('00:00');
+    expect(formatStopwatch(5_400)).toBe('00:05');
+    expect(formatStopwatch(65_000)).toBe('01:05');
+    expect(formatStopwatch(3_723_000)).toBe('1:02:03');
+    expect(formatStopwatch(-5_000)).toBe('00:00');
     expect(formatElapsed(5_400)).toBe('5s');
     expect(formatElapsed(3 * 60_000)).toBe('3m');
     expect(formatElapsed(2 * 3_600_000)).toBe('2h');

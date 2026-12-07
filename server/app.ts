@@ -43,6 +43,7 @@ import { createStaticHandler } from './core/static.ts';
 import { handleFactory } from './factory/http.ts';
 import { FactoryStore } from './factory/store.ts';
 import { KeyVault } from './factory/vault.ts';
+import { YouTubeAccounts } from './factory/youtube.ts';
 import { createWsHub, rejectUpgrade } from './core/ws-hub.ts';
 import { SERVER_NAME, SERVER_VERSION } from './version.ts';
 
@@ -208,6 +209,13 @@ export async function startServer(opts: StartServerOptions): Promise<RunningServ
       logger.error('não foi possível abrir o cofre de chaves');
     }
   }
+  const youtubeAccounts = vault ? new YouTubeAccounts(vault) : undefined;
+  const publicUrl = (req: IncomingMessage): string => {
+    const env = process.env.FABRICA_PUBLIC_URL || (process.env.RAILWAY_PUBLIC_DOMAIN ? `https://${process.env.RAILWAY_PUBLIC_DOMAIN}` : '');
+    if (env) return env.replace(/\/+$/, '');
+    const proto = headerValue(req.headers['x-forwarded-proto']) === 'http' ? 'http' : 'https';
+    return `${proto}://${headerValue(req.headers.host) ?? 'localhost'}`;
+  };
   const isAdmin = (req: IncomingMessage): boolean => tokensEqual(headerValue(req.headers[TOKEN_HEADER]), token);
 
   let boundPort = requestedPort;
@@ -307,7 +315,7 @@ export async function startServer(opts: StartServerOptions): Promise<RunningServ
     }
     if (factory && pathname.startsWith('/api/fabrica/')) {
       if (!limiter.take()) return sendError(res, 429, 'rate_limited', { 'Retry-After': String(limiter.retryAfterSeconds()) });
-      await handleFactory({ store: factory, vault, viewAllowed, isAdmin, sendJson }, req, res, pathname, search);
+      await handleFactory({ store: factory, vault, youtube: youtubeAccounts, publicUrl, viewAllowed, isAdmin, sendJson }, req, res, pathname, search);
       return;
     }
     const m = /^\/api\/events\/([^/]+)$/.exec(pathname);

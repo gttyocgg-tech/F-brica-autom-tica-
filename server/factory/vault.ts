@@ -21,6 +21,8 @@ export const KEY_SERVICES: readonly KeyService[] = [
   { id: 'gemini', nome: 'Gemini', externa: true },
   { id: 'hub-ia', nome: 'Hub de IA (API)' },
   { id: 'youtube', nome: 'YouTube API' },
+  { id: 'youtube-client-id', nome: 'YouTube · ID do app Google (login)' },
+  { id: 'youtube-client-secret', nome: 'YouTube · Segredo do app Google (login)' },
   { id: 'imagens', nome: 'Banco de imagens livres' },
 ];
 
@@ -75,7 +77,7 @@ export class KeyVault {
   private nameOf(id: string, given?: string): string {
     const known = KEY_SERVICES.find((s) => s.id === id);
     if (known) return known.nome;
-    if (!id.startsWith('outra-')) throw new FactoryError('bad_request', 'serviço desconhecido');
+    if (!id.startsWith('outra-') && !id.startsWith('yt-')) throw new FactoryError('bad_request', 'serviço desconhecido');
     return (given ?? '').trim().slice(0, 40) || id.slice(6);
   }
 
@@ -86,9 +88,16 @@ export class KeyVault {
       return { id: s.id, nome: s.nome, externa: !!s.externa, definida: !!st, final: st?.final, atualizadaEm: st?.at };
     });
     for (const [id, st] of Object.entries(data)) {
-      if (!KEY_SERVICES.some((s) => s.id === id)) out.push({ id, nome: st.nome, externa: false, definida: true, final: st.final, atualizadaEm: st.at });
+      if (!id.startsWith('yt-') && !KEY_SERVICES.some((s) => s.id === id)) out.push({ id, nome: st.nome, externa: false, definida: true, final: st.final, atualizadaEm: st.at });
     }
     return out;
+  }
+
+  /** Contas guardadas com um prefixo interno (ex.: yt-). Só nome e data, nunca o valor. */
+  accounts(prefix: string): { id: string; nome: string; at: number }[] {
+    return Object.entries(this.read())
+      .filter(([id]) => id.startsWith(prefix))
+      .map(([id, st]) => ({ id, nome: st.nome, at: st.at }));
   }
 
   set(id: string, value: string, name?: string): KeyStatus {

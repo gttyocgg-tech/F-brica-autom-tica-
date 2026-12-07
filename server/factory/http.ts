@@ -13,6 +13,10 @@
  *   GET    /api/fabrica/chaves                                      (admin)  só status (nunca o valor)
  *   PUT    /api/fabrica/chaves/:servico                            (admin)  {"valor","nome"}  cadastra ou troca
  *   DELETE /api/fabrica/chaves/:servico                            (admin)  remove
+ *   GET    /api/fabrica/youtube/contas                              (admin)  canais com conta conectada
+ *   POST   /api/fabrica/youtube/conectar                           (admin)  {"canal"} -> {"url"} para entrar com o Google
+ *   GET    /api/fabrica/youtube/retorno?code&state                 (Google) termina o login e volta ao painel
+ *   DELETE /api/fabrica/youtube/contas/:canal                      (admin)  desconecta
  *
  * "ver" = token de visualização; "admin" = o token principal (o mesmo do ingest).
  */
@@ -20,10 +24,14 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import { readBody } from '../core/body.ts';
 import { FactoryError, MAX_FILE_BYTES, type FactoryStore, type StageStatus } from './store.ts';
 import type { KeyVault } from './vault.ts';
+import type { YouTubeAccounts } from './youtube.ts';
 
 export interface FactoryHttpContext {
   store: FactoryStore;
   vault?: KeyVault;
+  youtube?: YouTubeAccounts;
+  /** Endereço público do painel (https://...), para o retorno do login do Google. */
+  publicUrl: (req: IncomingMessage) => string;
   viewAllowed: (req: IncomingMessage, search: string) => boolean;
   isAdmin: (req: IncomingMessage) => boolean;
   sendJson: (res: ServerResponse, status: number, body: unknown, headers?: Record<string, string>) => void;
@@ -77,6 +85,40 @@ export async function handleFactory(
   }
   const p = parts as string[];
   const reading = method === 'GET' || method === 'HEAD';
+  if (p[0] === 'youtube') {
+    const yt = ctx.youtube;
+    const back = (ok: boolean) => {
+      res.statusCode = 302;
+      res.setHeader('Location', `/#/office?yt=${ok ? 'ok' : 'erro'}`);
+      res.setHeader('Cache-Control', 'no-store');
+      res.end();
+    };
+    if (p[1] === 'retorno' && method === 'GET') {
+      // Vem do navegador, voltando do Google: a proteção é o "state" de uso único.
+      if (!yt) return back(false), true;
+      try {
+        await yt.finish(params.get('code') ?? '', params.get('state') ?? '');
+        return back(true), true;
+      } catch {
+        return back(false), true;
+      }
+    }
+    if (!ctx.isAdmin(req)) return sendJson(res, 403, { error: 'forbidden' }), true;
+    if (!yt) return sendJson(res, 503, { error: 'cofre_indisponivel' }), true;
+    res.setHeader('Cache-Control', 'no-store');
+    try {
+      if (p[1] === 'contas' && p.length === 2 && reading) return sendJson(res, 200, { contas: yt.list() }), true;
+      if (p[1] === 'contas' && p.length === 3 && method === 'DELETE') return yt.disconnect(p[2]), sendJson(res, 200, { ok: true }), true;
+      if (p[1] === 'conectar' && p.length === 2 && method === 'POST') {
+        const b = await readJson(req);
+        return sendJson(res, 200, { url: yt.connectUrl(str(b.canal), `${ctx.publicUrl(req)}/api/fabrica/youtube/retorno`) }), true;
+      }
+    } catch (e) {
+      if (e instanceof FactoryError) return sendJson(res, status(e), { error: e.code, message: e.message }), true;
+      throw e;
+    }
+    return sendJson(res, 405, { error: 'method_not_allowed' }), true;
+  }
   if (p[0] === 'chaves') {
     // Chaves: tudo exige o token de administrador, até a leitura do status.
     if (!ctx.isAdmin(req)) return sendJson(res, 403, { error: 'forbidden' }), true;

@@ -56,6 +56,13 @@ Estado: **parte visual feita em modo demo (simulado)**. O servidor de agentes ai
 - ElevenLabs e Gemini vêm injetadas pela Railway e aparecem como "conectada na Railway".
 - Falta: os agentes usarem as chaves (`KeyVault.get`) e o painel dizer qual agente usa qual.
 
+## Contas do YouTube (feito, sem envio ainda)
+- Configurações → Ferramentas → **Contas do YouTube**: por canal, **Conectar conta** (login do Google, OAuth 2.0, escopos `youtube.upload` e `youtube.readonly`), **Trocar** e **Desconectar**.
+- Precisa antes cadastrar no cofre o **ID** e o **segredo** do app Google (`youtube-client-id`, `youtube-client-secret`). Endereço de retorno no Google: `<endereço do painel>/api/fabrica/youtube/retorno`.
+- O token de cada canal fica no cofre criptografado (`yt-<canal>`); o painel só vê o nome do canal conectado.
+- Atenção: app Google em modo "Testando" faz o token expirar em 7 dias; é preciso "Publicar o app" (pode ficar sem verificação).
+- Falta: o Publicador usar o token para enviar o vídeo com `publishAt` (YouTube Data API v3).
+
 ## Falta fazer
 1. Um painel por canal (link e token próprios).
 2. Ligar o painel ao servidor de pastas (hoje **+ Canal** e **Prontos** ainda são locais/demo), zip de download, cofre de chaves.

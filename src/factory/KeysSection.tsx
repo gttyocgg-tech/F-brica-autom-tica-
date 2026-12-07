@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
-import { customId, getAdminToken, KeysError, listKeys, removeKey, saveKey, setAdminToken, type KeyStatus } from './keysApi.ts';
+import { useChannels } from './channelStore.ts';
+import { DEMO_CHANNELS } from './roles.ts';
+import { customId, disconnectYouTube, getAdminToken, KeysError, listKeys, listYouTubeAccounts, youtubeConnectUrl, removeKey, saveKey, setAdminToken, type KeyStatus, type YouTubeAccount } from './keysApi.ts';
 
 const input = 'w-full rounded-md border border-ink-700 bg-ink-850 px-2 py-1.5 text-xs text-ink-100 focus:border-brand focus:outline-none';
 const btn = 'rounded-md border px-2.5 py-1.5 text-xs';
@@ -13,6 +15,9 @@ export function KeysSection() {
   const [value, setValue] = useState('');
   const [newName, setNewName] = useState('');
   const [busy, setBusy] = useState(false);
+  const [accounts, setAccounts] = useState<YouTubeAccount[]>([]);
+  const userChannels = useChannels();
+  const channels = [...DEMO_CHANNELS.map((c) => ({ id: c.id, name: c.name })), ...userChannels.map((c) => ({ id: c.id, name: c.name }))];
 
   const fail = useCallback((e: unknown) => {
     if (e instanceof KeysError && e.kind === 'senha') {
@@ -29,6 +34,7 @@ export function KeysSection() {
         setError('');
       })
       .catch(fail);
+    listYouTubeAccounts().then(setAccounts).catch(() => setAccounts([]));
   }, [fail]);
 
   useEffect(() => {
@@ -71,6 +77,10 @@ export function KeysSection() {
   }
 
   const customEditing = editing === 'nova';
+  const connect = (canalId: string) =>
+    run(async () => {
+      window.location.href = await youtubeConnectUrl(canalId);
+    });
   return (
     <div className="space-y-1.5">
       {error && <p role="alert" className="text-[11px] text-state-error">{error}</p>}
@@ -120,6 +130,35 @@ export function KeysSection() {
           + Adicionar outra API
         </button>
       )}
+      <div className="border-t border-ink-800 pt-2">
+        <p className="mb-1.5 font-mono text-[10px] tracking-wide text-ink-400 uppercase">Contas do YouTube (para postar)</p>
+        <p className="mb-1.5 text-[11px] leading-snug text-ink-400">
+          Cadastre acima o ID e o segredo do app Google, depois toque em Conectar e entre com a conta dona do canal. Você escolhe qual canal liberar na tela do Google.
+        </p>
+        <ul className="grid gap-2">
+          {channels.map((c) => {
+            const acc = accounts.find((a) => a.canalId === c.id);
+            return (
+              <li key={c.id} className="text-xs text-ink-300">
+                <div className="flex items-center justify-between gap-2">
+                  <span>{c.name}</span>
+                  <span className={acc ? 'font-mono text-[11px] text-state-available' : 'font-mono text-[11px] text-ink-400'}>{acc ? `conectada: ${acc.canalYoutube}` : 'sem conta'}</span>
+                </div>
+                <div className="mt-1 flex gap-1.5">
+                  <button type="button" disabled={busy} onClick={() => void connect(c.id)} className={`${btn} border-ink-700 text-ink-300 hover:text-ink-100 disabled:opacity-40`}>
+                    {acc ? 'Trocar conta' : 'Conectar conta do YouTube'}
+                  </button>
+                  {acc && (
+                    <button type="button" disabled={busy} onClick={() => void run(() => disconnectYouTube(c.id))} className={`${btn} border-state-error/50 text-state-error`}>
+                      Desconectar
+                    </button>
+                  )}
+                </div>
+              </li>
+            );
+          })}
+        </ul>
+      </div>
       <button type="button" onClick={() => { setAdminToken(''); setAdmin(''); setKeys(null); }} className="w-full text-[11px] text-ink-400 underline">
         Sair do modo administrador
       </button>

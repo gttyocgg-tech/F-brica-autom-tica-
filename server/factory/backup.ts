@@ -5,11 +5,11 @@
 // ============================================================
 import { createCipheriv, randomBytes, scryptSync } from 'node:crypto';
 import { spawn } from 'node:child_process';
-import { appendFileSync, createReadStream, createWriteStream, mkdirSync, readdirSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
+import { appendFileSync, createWriteStream, mkdirSync, readdirSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
 import { pipeline } from 'node:stream/promises';
 import { join } from 'node:path';
 import { createGzip } from 'node:zlib';
-import { put } from './s3.ts';
+import { putFile } from './s3.ts';
 
 const DIR = process.env.BACKUP_DIR ?? '/data/backups';
 const KEEP_DAYS = 30;
@@ -71,14 +71,7 @@ export async function backupNow(): Promise<{ file: string; uploaded: boolean }> 
   let uploaded = false;
   const { R2_ENDPOINT, R2_BUCKET, R2_ACCESS_KEY, R2_SECRET_KEY } = process.env;
   if (R2_ENDPOINT && R2_BUCKET && R2_ACCESS_KEY && R2_SECRET_KEY) {
-    const buf = await new Promise<Buffer>((res, rej) => {
-      const chunks: Buffer[] = [];
-      createReadStream(file)
-        .on('data', (c) => chunks.push(c as Buffer))
-        .on('end', () => res(Buffer.concat(chunks)))
-        .on('error', rej);
-    });
-    await put(`backups/${file.split('/').pop()}`, buf, 'application/octet-stream');
+    await putFile(`backups/${file.split('/').pop()}`, file, 'application/octet-stream');
     uploaded = true;
   }
   return { file, uploaded };

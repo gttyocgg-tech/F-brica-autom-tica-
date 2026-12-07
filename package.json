@@ -46,6 +46,7 @@
     "test:watch": "vitest",
     "lint": "eslint .",
     "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.node.json --noEmit",
+    "migrate": "node db/migrate.mjs",
     "docker:dev": "test -f .env.dev || cp .env.dev.example .env.dev; docker compose -f docker-compose.dev.yml up --build",
     "docker:dev:down": "docker compose -f docker-compose.dev.yml down -v",
     "docker:logs": "docker compose -f docker-compose.dev.yml logs -f worker-render worker-outbox",

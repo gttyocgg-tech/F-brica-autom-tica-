@@ -1,9 +1,13 @@
 // Confere o assinador SigV4 contra valores gerados pela biblioteca oficial da AWS (botocore).
 // Os valores estão em tests/fixtures/s3-vetores.json (data fixa 2024-01-15T12:00:00Z, região "auto").
+import { createHash, randomBytes } from 'node:crypto';
 import { createServer } from 'node:http';
+import { mkdtempSync, rmSync, truncateSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import vetores from './fixtures/s3-vetores.json' with { type: 'json' };
-import { del, existe, get, presignGet, put } from '../server/factory/s3.ts';
+import { del, existe, get, presignGet, put, putFile } from '../server/factory/s3.ts';
 
 const ENV = {
   R2_ENDPOINT: 'http://minio.local:9000',
@@ -134,5 +138,61 @@ describe('contra um servidor HTTP de verdade', () => {
     expect(vistos[0].len).toBe(5);
     expect(vistos[0].sha).toBe('5994471abb01112afcc18159f6cc74b4f511b99806da59b3caf5a9c173cacfc5');
     expect(vistos.every((v) => v.auth.startsWith('AWS4-HMAC-SHA256 Credential=AKIDEXAMPLE/'))).toBe(true);
+  });
+});
+
+describe('putFile (streaming)', () => {
+  it('envia 3 MB com hash e tamanho corretos e devolve erro do servidor', async () => {
+    vi.unstubAllGlobals();
+    vi.useRealTimers();
+    const dir = mkdtempSync(join(tmpdir(), 's3f-'));
+    const arq = join(dir, 'grande.bin');
+    const conteudo = randomBytes(3 * 1024 * 1024);
+    writeFileSync(arq, conteudo);
+
+    let status = 200;
+    const vistos: { m: string; p: string; len: string; sha: string; shaCorpo: string; ct: string; auth: string; bytes: number }[] = [];
+    const srv = createServer((req, res) => {
+      const partes: Buffer[] = [];
+      req.on('data', (c: Buffer) => partes.push(c));
+      req.on('end', () => {
+        const corpo = Buffer.concat(partes);
+        vistos.push({
+          m: req.method!, p: req.url!, len: String(req.headers['content-length']),
+          sha: String(req.headers['x-amz-content-sha256']), shaCorpo: createHash('sha256').update(corpo).digest('hex'),
+          ct: String(req.headers['content-type']), auth: String(req.headers.authorization), bytes: corpo.length,
+        });
+        res.statusCode = status;
+        res.end(status === 200 ? '' : 'negado');
+      });
+    });
+    await new Promise<void>((r) => srv.listen(0, '127.0.0.1', r));
+    vi.stubEnv('R2_ENDPOINT', `http://127.0.0.1:${(srv.address() as { port: number }).port}`);
+    try {
+      await putFile('videos/a b.mp4', arq, 'video/mp4');
+      expect(vistos[0]).toMatchObject({ m: 'PUT', p: '/fabrica/videos/a%20b.mp4', len: String(conteudo.length), bytes: conteudo.length, ct: 'video/mp4' });
+      expect(vistos[0].sha).toBe(createHash('sha256').update(conteudo).digest('hex'));
+      expect(vistos[0].sha).toBe(vistos[0].shaCorpo);
+      expect(vistos[0].auth).toContain('SignedHeaders=content-type;host;x-amz-content-sha256;x-amz-date');
+
+      status = 403;
+      await expect(putFile('x', arq)).rejects.toThrow(/s3 put 403: negado/);
+    } finally {
+      srv.close();
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('recusa arquivo acima de 5 GiB sem tentar enviar (arquivo esparso)', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 's3f-'));
+    const arq = join(dir, 'enorme.bin');
+    writeFileSync(arq, '');
+    truncateSync(arq, 6 * 1024 ** 3);
+    try {
+      await expect(putFile('x', arq)).rejects.toThrow(/passa do limite de 5 GiB/);
+      expect(chamadas).toHaveLength(0);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });

@@ -2,6 +2,8 @@
 // server/factory/s3.ts — SigV4 único para PUT, GET, DELETE, HEAD
 // ============================================================
 import { createHash, createHmac } from 'node:crypto';
+import { createReadStream, statSync } from 'node:fs';
+import { Readable } from 'node:stream';
 
 interface Conf {
   endpoint: string; bucket: string; accessKey: string; secretKey: string; region: string;
@@ -88,6 +90,38 @@ async function chamar(metodo: string, key: string, o: Opcoes = {}): Promise<Resp
 
 export async function put(key: string, body: Buffer, contentType = 'application/octet-stream') {
   const r = await chamar('PUT', key, { body, contentType });
+  if (!r.ok) throw new Error(`s3 put ${r.status}: ${await r.text()}`);
+}
+
+/** Limite de um PUT único no S3/R2. Acima disso precisa de multipart (não implementado). */
+const MAX_PUT = 5 * 1024 ** 3;
+
+function sha256Arquivo(caminho: string): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const h = createHash('sha256');
+    createReadStream(caminho)
+      .on('data', (c) => h.update(c))
+      .on('end', () => resolve(h.digest('hex')))
+      .on('error', reject);
+  });
+}
+
+/** Envia um arquivo do disco por streaming: a memória não cresce com o tamanho do arquivo. */
+export async function putFile(key: string, caminho: string, contentType = 'application/octet-stream') {
+  const bytes = statSync(caminho).size;
+  if (bytes > MAX_PUT) throw new Error(`arquivo de ${(bytes / 1024 ** 3).toFixed(1)} GiB passa do limite de 5 GiB por envio`);
+
+  const c = conf();
+  const url = new URL(`${c.endpoint}/${c.bucket}/${key.split('/').map(enc).join('/')}`);
+  const hash = await sha256Arquivo(caminho); // o S3 exige o hash do corpo antes do envio
+  const headers = assinar('PUT', url, hash, { 'content-type': contentType });
+
+  const r = await fetch(url, {
+    method: 'PUT',
+    headers: { ...headers, 'content-length': String(bytes) },
+    body: Readable.toWeb(createReadStream(caminho)),
+    duplex: 'half',
+  } as RequestInit);
   if (!r.ok) throw new Error(`s3 put ${r.status}: ${await r.text()}`);
 }
 

@@ -19,7 +19,7 @@ describe('shape', () => {
 
   it('lista todos os campos inválidos', () => {
     const r = shape({ titulo: 'a', n: 1.5, quando: 'ontem', v: 'x' }, spec);
-    expect('error' in r && Object.keys((r.error.body as { campos: object }).campos)).toEqual(['titulo', 'n', 'quando', 'v']);
+    expect('error' in r && Object.keys((r.error.body as unknown as { campos: object }).campos)).toEqual(['titulo', 'n', 'quando', 'v']);
     expect('error' in r && r.error.status).toBe(422);
   });
 

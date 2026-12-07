@@ -27,7 +27,7 @@ export function useDataSource(mode: DataMode): void {
     });
 
     if (mode === 'demo') {
-      const sim = new DemoSimulator({ sink: store, profiles: factoryProfiles() });
+      const sim = new DemoSimulator({ sink: store, profiles: factoryProfiles(), workOnly: true });
       store.setConnection({ status: 'open', providers: ['demo'], lastMessageAt: Date.now() });
       sim.start();
       return () => {

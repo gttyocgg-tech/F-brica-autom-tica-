@@ -25,6 +25,11 @@ export interface DemoOptions {
   sink?: DemoSink;
   /** Which agents to simulate. Defaults to the three-developer demo (kept for tests). */
   profiles?: readonly DemoProfile[];
+  /**
+   * Fábrica: o agente só fica na casa enquanto trabalha. Ao terminar sai pela porta
+   * (session.end) e volta pela porta no próximo trabalho (session.start).
+   */
+  workOnly?: boolean;
   /** PRNG seed; the same seed always produces the same story. */
   seed?: number;
   /** Virtual clock origin (epoch ms). Defaults to Date.now(). */
@@ -148,6 +153,9 @@ class Timeline {
   }
 }
 
+/** workOnly: tempo até o boneco que saiu ser removido (ele caminha até a porta e some). */
+const LEAVE_LINGER_MS = 2_500;
+
 /** Max virtual time processed per engine tick, so time-based transitions stay accurate. */
 const SLICE_MS = 500;
 /** A wall-clock gap larger than this (hidden tab, sleep) pauses the story instead of replaying it. */
@@ -160,6 +168,7 @@ export class DemoSimulator {
   private readonly sink?: DemoSink;
   private readonly tickMs: number;
   private readonly profiles: readonly DemoProfile[];
+  private readonly workOnly: boolean;
   private queue: Scheduled[] = [];
   private seq = 0;
   private toolSeq = 0;
@@ -175,7 +184,8 @@ export class DemoSimulator {
     this.sink = opts.sink;
     this.tickMs = opts.tickMs ?? 500;
     this.profiles = opts.profiles ?? DEMO_PROFILES;
-    this.engine = new OfficeEngine(DEMO_ENGINE_OPTIONS, () => this.clock);
+    this.workOnly = opts.workOnly ?? false;
+    this.engine = new OfficeEngine(this.workOnly ? { ...DEMO_ENGINE_OPTIONS, sessionRemoveMs: LEAVE_LINGER_MS } : DEMO_ENGINE_OPTIONS, () => this.clock);
     if (this.sink) {
       const sink = this.sink;
       this.unsubscribe = this.engine.subscribe((c: EngineChange) => {
@@ -307,7 +317,9 @@ export class DemoSimulator {
 
   private bootstrap(): void {
     this.profiles.forEach((p, i) => {
-      const tl = new Timeline(this.clock + 50 + i * 200, this.schedule);
+      // workOnly: cada agente começa em um momento diferente, para a casa não encher e esvaziar de uma vez.
+      const startAt = this.workOnly ? this.clock + 500 + i * 3_500 + this.range(0, 4_000) : this.clock + 50 + i * 200;
+      const tl = new Timeline(startAt, this.schedule);
       tl.do(() => this.emit(p, 'session.start', { reason: 'startup' }));
       tl.wait(this.range(500, 2200)).do(() => this.planCycle(p));
     });
@@ -381,7 +393,14 @@ export class DemoSimulator {
       tl.wait(150).do(() => this.emit(p, 'turn.stop'));
       rest = this.range(7000, 14000);
     }
-    tl.wait(rest).do(() => this.planCycle(p));
+    if (this.workOnly) {
+      // Comemora um instante, sai pela porta, fica fora da casa e volta para o próximo trabalho.
+      tl.wait(Math.min(rest, 3_500)).do(() => this.emit(p, 'session.end', { reason: 'other' }));
+      tl.wait(this.range(14_000, 32_000)).do(() => this.emit(p, 'session.start', { reason: 'startup' }));
+      tl.wait(this.range(300, 900)).do(() => this.planCycle(p));
+    } else {
+      tl.wait(rest).do(() => this.planCycle(p));
+    }
   }
 
   private spawnExplore(tl: Timeline, p: DemoProfile): void {

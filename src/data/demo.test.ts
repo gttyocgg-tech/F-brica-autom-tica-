@@ -189,4 +189,21 @@ describe('DemoSimulator', () => {
     expect(mean).toBeGreaterThan(0.4);
     expect(mean).toBeLessThan(0.6);
   });
+
+  it('workOnly: agents leave through the door after working and come back for the next job', () => {
+    const sim = new DemoSimulator({ startTime: T0, workOnly: true });
+    let leftOnce = false;
+    let returned = false;
+    let wasPresent = false;
+    for (let i = 0; i < 6 * 60 * 2; i++) {
+      sim.step(500);
+      const present = mains(sim).length === 3;
+      if (present) wasPresent = true;
+      if (wasPresent && mains(sim).length < 3) leftOnce = true;
+      if (leftOnce && present) returned = true;
+    }
+    expect(leftOnce).toBe(true);
+    expect(returned).toBe(true);
+    sim.dispose();
+  });
 });

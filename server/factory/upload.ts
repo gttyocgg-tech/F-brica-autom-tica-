@@ -6,6 +6,8 @@ import { withQuota, UNITS } from './quota.ts';
 import { withChannelLock } from './locks.ts';
 import { uploadResumable, reserveUpload, AlreadyUploaded, fileHash, type UploadOpts } from './uploadBase.ts';
 
+export { fileHash, AlreadyUploaded };
+
 export async function publishVideo(o: {
   channelId: string;
   filePath: string;

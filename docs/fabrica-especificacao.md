@@ -121,3 +121,9 @@ Pontos de atenção: a política de `slots.ts` (3 horários fixos, máx. 2/dia, 
 - `dispatch-v1.ts`: agora também recusa (403) token de outro canal quando a rota tem `:canal`.
 - Migração `008_outbox.sql`: `outbox`, `audit_issues`, colunas `template_id/voice_profile_id/approved_at/sent_at` em `videos`, estado `enviando`.
 - Testes de banco rodam um arquivo por vez quando `TEST_DATABASE_URL` existe.
+
+## Worker e outbox por lote (inativo até ligar o Postgres)
+
+- `worker.ts`: processo de fundo, separado do painel (`node server/factory/worker.ts`). Roda o render, o `drenar` do outbox, a manutenção (render travado, varredura de armazenamento a cada 6 h com kill switch desligado, backup diário) e a coleta de retenção. Encerra limpo em SIGTERM/SIGINT e imprime a cada minuto os eventos pendentes e mortos.
+- `outbox.drenar`: o lote é tudo-ou-nada. Se um evento falha, o lote inteiro volta e só as linhas daquele lote ganham tentativa; depois de 8 viram "mortas". `reabilitarMortos()` devolve ao lote depois de corrigir a causa. Dois drenadores ao mesmo tempo não repetem evento (`SKIP LOCKED`).
+- `upload.ts` reexporta `fileHash` e `AlreadyUploaded`. Um mesmo arquivo (mesmo hash) é um único envio, mesmo que apareça em outro vídeo.

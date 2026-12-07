@@ -14,35 +14,42 @@ export async function enfileirar(
   );
 }
 
-/** Drena para api_events. Roda fora de qualquer transação de negócio. */
+/** Drena para api_events. Roda fora de qualquer transação de negócio. Falha de um evento devolve o lote inteiro. */
+const MAX_ATTEMPTS = 8;
+
 export async function drenar(lote = 100): Promise<number> {
   const c = await pool.connect();
+  let ids: string[] = [];
+
   try {
     await c.query('BEGIN');
     const { rows } = await c.query<{ id: string; channel_id: string | null; kind: string; payload: unknown }>(
       `SELECT id, channel_id, kind, payload FROM outbox
-        WHERE published_at IS NULL AND attempts < 8
+        WHERE published_at IS NULL AND attempts < $2
         ORDER BY id LIMIT $1
         FOR UPDATE SKIP LOCKED`,
-      [lote],
+      [lote, MAX_ATTEMPTS],
     );
     if (!rows.length) { await c.query('COMMIT'); return 0; }
+    ids = rows.map((r) => r.id);
 
     for (const r of rows) {
       await c.query(
         `INSERT INTO api_events (channel_id, kind, payload) VALUES ($1,$2,$3)`,
         [r.channel_id, r.kind, JSON.stringify(r.payload)],
       );
-      await c.query(`UPDATE outbox SET published_at = now() WHERE id = $1`, [r.id]);
     }
+    await c.query(`UPDATE outbox SET published_at = now() WHERE id = ANY($1::bigint[])`, [ids]);
     await c.query('COMMIT');
-    return rows.length;
+    return ids.length;
   } catch (e) {
     await c.query('ROLLBACK').catch(() => {});
-    await pool.query(
-      `UPDATE outbox SET attempts = attempts + 1, last_error = $1
-        WHERE published_at IS NULL AND attempts < 8`, [(e as Error).message.slice(0, 500)],
-    ).catch(() => {});
+    if (ids.length) {
+      await pool.query(
+        `UPDATE outbox SET attempts = attempts + 1, last_error = $2 WHERE id = ANY($1::bigint[])`,
+        [ids, (e as Error).message.slice(0, 500)],
+      ).catch(() => {});
+    }
     throw e;
   } finally {
     c.release();
@@ -50,10 +57,19 @@ export async function drenar(lote = 100): Promise<number> {
 }
 
 export async function pendentes() {
-  const { rows } = await pool.query<{ n: string; falhos: string }>(
+  const { rows } = await pool.query<{ n: string; mortos: string }>(
     `SELECT count(*) FILTER (WHERE published_at IS NULL) AS n,
-            count(*) FILTER (WHERE published_at IS NULL AND attempts >= 8) AS falhos
-       FROM outbox`,
+            count(*) FILTER (WHERE published_at IS NULL AND attempts >= $1) AS mortos
+       FROM outbox`, [MAX_ATTEMPTS],
   );
-  return { pendentes: Number(rows[0].n), mortos: Number(rows[0].falhos) };
+  return { pendentes: Number(rows[0].n), mortos: Number(rows[0].mortos) };
+}
+
+/** Reabilita eventos mortos depois de corrigir a causa. */
+export async function reabilitarMortos(): Promise<number> {
+  const { rowCount } = await pool.query(
+    `UPDATE outbox SET attempts = 0, last_error = NULL
+      WHERE published_at IS NULL AND attempts >= $1`, [MAX_ATTEMPTS],
+  );
+  return rowCount ?? 0;
 }

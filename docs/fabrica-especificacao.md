@@ -37,9 +37,15 @@ Estado: **parte visual feita em modo demo (simulado)**. O servidor de agentes ai
 - Lateral com cartões por canal e aba **Prontos** (nota, aviso do Auditor, data).
 - Topo limpo no celular; seção Ferramentas (estado) nas configurações.
 
+## Servidor de pastas (feito)
+- `server/factory/store.ts` + rotas `/api/fabrica/*`. Pasta raiz: `FABRICA_DATA_DIR` (ou `/data` quando hospedado; na Railway montar um volume em `/data`).
+- Estrutura: `canais/<canal>/<video>/01-pauteiro … 07-publicador` + `manifest.json`; lixeira `_lixeira` de 7 dias.
+- Permissões no servidor: cada agente escreve só na própria pasta e lê só as etapas anteriores; o Mordomo cria pastas, move para a lixeira e "ajeita", mas não escreve conteúdo.
+- Escrever exige o token principal (o mesmo do ingest); ler exige o token de visualização.
+
 ## Falta fazer
 1. Botão **+ Canal** com o formulário, e um painel por canal (link e token próprios).
-2. Servidor da fábrica: pastas por agente num volume, `manifest.json`, permissões, cofre de chaves.
+2. Ligar o painel ao servidor de pastas (hoje **+ Canal** e **Prontos** ainda são locais/demo), zip de download, cofre de chaves.
 3. Chat com os agentes; Auditor real; Publicador (YouTube OAuth).
 4. PC por agente, TV de status e remoção das mesas sobrando.
 5. Animação do Mordomo varrendo.

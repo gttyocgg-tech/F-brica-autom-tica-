@@ -190,6 +190,8 @@ async function main(): Promise<void> {
       host,
       token: cfg.token,
       viewToken: env.AGENT_OFFICE_VIEW_TOKEN,
+      // Pastas da fábrica: FABRICA_DATA_DIR, ou /data quando hospedado (volume da Railway).
+      factoryDir: env.FABRICA_DATA_DIR || (hosted ? '/data' : null),
       staticDir,
       quiet: opts.quiet,
       verbose: opts.verbose,

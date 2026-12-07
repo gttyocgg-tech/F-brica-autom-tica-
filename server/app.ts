@@ -40,6 +40,8 @@ import {
   urlHost,
 } from './core/security.ts';
 import { createStaticHandler } from './core/static.ts';
+import { handleFactory } from './factory/http.ts';
+import { FactoryStore } from './factory/store.ts';
 import { createWsHub, rejectUpgrade } from './core/ws-hub.ts';
 import { SERVER_NAME, SERVER_VERSION } from './version.ts';
 
@@ -75,6 +77,11 @@ export interface StartServerOptions {
    * or `?token=`); the ingest token is also accepted. Ignored without allowRemote (loopback only).
    */
   viewToken?: string;
+  /**
+   * Pasta onde ficam os canais, vídeos e pastas dos agentes (um volume na Railway).
+   * Sem isto, as rotas /api/fabrica ficam desligadas. Escrita exige o token principal.
+   */
+  factoryDir?: string | null;
   /** Ingest rate limit. Default 1000 requests / 10 s. */
   rateLimit?: { limit: number; windowMs: number };
   /** Engine tick interval in ms. Default 1000. */
@@ -183,6 +190,17 @@ export async function startServer(opts: StartServerOptions): Promise<RunningServ
     return tokensEqual(provided, viewToken) || tokensEqual(provided, token);
   }
 
+  let factory: FactoryStore | null = null;
+  if (opts.factoryDir) {
+    try {
+      factory = new FactoryStore(opts.factoryDir);
+    } catch {
+      // Sem permissão de escrita: o painel continua no ar, só as pastas ficam desligadas.
+      logger.error('não foi possível abrir a pasta da fábrica; rotas /api/fabrica desligadas');
+    }
+  }
+  const isAdmin = (req: IncomingMessage): boolean => tokensEqual(headerValue(req.headers[TOKEN_HEADER]), token);
+
   let boundPort = requestedPort;
 
   /* ------------------------------- API routes ------------------------------ */
@@ -276,6 +294,11 @@ export async function startServer(opts: StartServerOptions): Promise<RunningServ
       if (req.method !== 'GET' && req.method !== 'HEAD') return sendError(res, 405, 'method_not_allowed', { Allow: 'GET, HEAD' });
       if (!viewAllowed(req, search)) return sendError(res, 401, 'unauthorized');
       sendJson(res, 200, engine.snapshot());
+      return;
+    }
+    if (factory && pathname.startsWith('/api/fabrica/')) {
+      if (!limiter.take()) return sendError(res, 429, 'rate_limited', { 'Retry-After': String(limiter.retryAfterSeconds()) });
+      await handleFactory({ store: factory, viewAllowed, isAdmin, sendJson }, req, res, pathname, search);
       return;
     }
     const m = /^\/api\/events\/([^/]+)$/.exec(pathname);

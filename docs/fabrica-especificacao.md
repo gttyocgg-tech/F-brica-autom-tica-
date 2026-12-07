@@ -234,3 +234,11 @@ Pontos de atenção: a política de `slots.ts` (3 horários fixos, máx. 2/dia, 
 - **IA**: usa `ANTHROPIC_API_KEY` (Claude, modelo `claude-sonnet-5-5`) ou `GEMINI_API_KEY` (`gemini-2.5-flash`), o que estiver configurado (Anthropic tem prioridade). `CHAT_PROVIDER` força um, `CHAT_MODEL` troca o modelo. Sem chave, a conversa mostra o aviso e os links do YouTube continuam funcionando.
 - Rotas (senha de administrador): `GET /api/painel/chat?canalId&agente`, `POST /api/painel/chat`, `POST /api/painel/ideias/:id/(aprovar|rejeitar)`, `POST /api/painel/ideias/criar`, `POST /api/painel/videos/:id/roteiro`. Migração `015_chat`.
 - Não foi testado contra Gemini/Claude reais (sem chave nesta sessão); os testes usam um modelo falso e cobrem o formato esperado (JSON com `comentario` e `ideias`).
+
+## Agentes de IA com contrato e memória (migração 016)
+
+- Tabelas: `agentes` (papel, rubrica, ferramentas), `execucoes` (histórico), `regras_canal` (memória aprendida por canal), `casos_ouro` (avaliação).
+- `server/factory/agents/`: cada agente devolve JSON validado por um contrato (`contratos.ts`); se vier inválido, há uma 2ª rodada de reparo. Ferramentas leem o banco e entram como contexto.
+- Ciclo de auditoria: Auditor comenta, Juiz descarta falsos positivos, Roteirista corrige (até 3 rodadas, nota mínima 8,5). Regras novas viram memória do canal.
+- Usa o mesmo modelo do chat (`llm.ts`: Claude ou Gemini conforme a chave configurada). Os agentes são semeados sozinhos na primeira chamada.
+- Ainda não ligado a botões do painel: é a base para o Roteirista/Auditor reais.

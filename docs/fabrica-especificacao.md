@@ -91,3 +91,6 @@ Ficam em `server/factory/` e **não** são carregados pelo servidor do painel. P
 - Testes de banco: `TEST_DATABASE_URL=... npx vitest run tests/factory-db.test.ts`.
 
 Pontos de atenção: a política de `slots.ts` (3 horários fixos, máx. 2/dia, 180 min) é mais rígida que a do painel (30 min); `competition.gaps()` compara `script_simhash` com `topic_key` (provavelmente nunca marca "coberto").
+
+- **Rotas de projetos OAuth** (`routes-projects.ts`): criar/ativar projeto Google, definir client secret (vai para o cofre), vincular a canal, iniciar/concluir OAuth, cota e retenção por canal. Só admin. Ainda não montadas no `http.ts` (dependem do Postgres).
+- **Detecção de quedas** (`detectDrops` em `retention.ts`) agora é função pura, com testes (`tests/retention-drops.test.ts`, `tests/originality.test.ts`).

@@ -5,12 +5,45 @@ import { pool } from './db.ts';
 
 export const MIN_VIEWS = 100;
 
-export interface Drop {
-  atSec: number;
-  before: number;
-  after: number;
-  slope: number;
+export interface Drop { atSec: number; before: number; after: number; slope: number }
+
+export interface DropOpts {
+  minSlope: number;   // queda mínima por passo
+  minBefore: number;  // só interessa queda partindo de retenção relevante
+  minGapSec: number;  // suprime quedas vizinhas
+  maxDrops: number;
 }
+
+export const DROP_OPTS: DropOpts = { minSlope: -0.12, minBefore: 0.35, minGapSec: 30, maxDrops: 3 };
+
+/** rows = [ratioDoTempo, audienceWatchRatio, ...]. Retorna ordenado por tempo. */
+export function detectDrops(
+  rows: [number, number, number][],
+  durationSec: number,
+  opts: Partial<DropOpts> = {},
+): Drop[] {
+  const o = { ...DROP_OPTS, ...opts };
+  if (rows.length < 2 || !(durationSec > 0)) return [];
+
+  const candidatos: Drop[] = [];
+  for (let i = 1; i < rows.length; i++) {
+    const before = rows[i - 1][1];
+    const after = rows[i][1];
+    const slope = after - before;
+    if (slope < o.minSlope && before > o.minBefore) {
+      candidatos.push({ atSec: Math.round(rows[i][0] * durationSec), before, after, slope });
+    }
+  }
+
+  candidatos.sort((a, b) => a.slope - b.slope);
+  const mantidos: Drop[] = [];
+  for (const c of candidatos) {
+    if (mantidos.every((k) => Math.abs(k.atSec - c.atSec) >= o.minGapSec)) mantidos.push(c);
+    if (mantidos.length >= o.maxDrops) break;
+  }
+  return mantidos.sort((a, b) => a.atSec - b.atSec);
+}
+
 
 function ymd(d: Date) {
   return d.toISOString().slice(0, 10);
@@ -47,18 +80,7 @@ export async function collectRetention(accessToken: string, videoId: string, you
   const dur = Number(meta[0]?.dur ?? 0);
   if (views < MIN_VIEWS) return { drops: [], views };
 
-  const drops: Drop[] = [];
-  for (let i = 1; i < j.rows.length; i++) {
-    const before = j.rows[i - 1][1];
-    const after = j.rows[i][1];
-    const slope = after - before;
-    if (slope < -0.12 && before > 0.35) {
-      drops.push({ atSec: Math.round(j.rows[i][0] * dur), before, after, slope });
-    }
-  }
-  drops.sort((a, b) => a.slope - b.slope);
-
-  const kept = drops.slice(0, 3);
+  const kept = detectDrops(j.rows, dur);
   for (const d of kept) {
     await pool.query(
       `INSERT INTO retention_drops (video_id, channel_id, at_sec, ratio_before, ratio_after, slope)

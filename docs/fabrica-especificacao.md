@@ -102,3 +102,11 @@ Pontos de atenção: a política de `slots.ts` (3 horários fixos, máx. 2/dia, 
 - `routes-tokens.ts`: emitir (o token cru aparece uma única vez) e revogar.
 - `routes-events.ts`: SSE com `emitir()`.
 - Migração `005_api.sql`: `api_tokens`, `idempotency_keys`, `api_events` e colunas `state/description/tags/language` em `videos`.
+
+## API v1 — endurecimento (inativo até ligar o Postgres)
+
+- `rate-limit.ts`: balde de fichas no Postgres por token e classe (leitura, render, publicação, oauth, admin); serializa por linha, então várias réplicas não furam o limite. Se o banco falhar, o limitador deixa passar (falha aberta). Migração `006_api_hardening.sql`.
+- `compat.ts`: rotas `/api/fabrica/*` redirecionam para `/api/v1/*` (307 para leitura, 308 para o resto), contam o uso em `legacy_hits` e respondem 410 depois do Sunset (`API_SUNSET_AT`, padrão 2027-06-01). **Não ligar enquanto o painel atual ainda usa `/api/fabrica`** (pastas, chaves, YouTube): essas rotas não têm sucessora.
+- `dispatch-v1.ts`: ordem legado → autenticação por escopo → limite por classe → rota.
+- `shapePartial` (http-kit): validação para PATCH, com `strict` e `require`.
+- Migração `007_rules.sql`: tabela `strikes`, trava de estados do vídeo (padrão `pauta`) e `strike_block_at`.

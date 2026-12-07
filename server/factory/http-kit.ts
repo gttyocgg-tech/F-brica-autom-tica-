@@ -210,3 +210,43 @@ export function shape<T extends Record<string, Field<unknown>>>(
   if (Object.keys(erros).length) return { error: problem('INVALID', 'campos invalidos', { campos: erros }) };
   return { data: out as never };
 }
+
+/**
+ * Como shape(), mas só valida as chaves presentes. Exige ao menos uma.
+ * `strict` recusa chave desconhecida; `require` lista chaves obrigatórias (e que não aceitam null).
+ */
+export function shapePartial<T extends Record<string, Field<unknown>>>(
+  body: Record<string, unknown>,
+  spec: T,
+  opts: { strict?: boolean; require?: (keyof T)[] } = {},
+): { data: Partial<{ [K in keyof T]: (T[K] extends Field<infer U> ? U : never) | null }> }
+  | { error: ReturnType<typeof problem> } {
+  const erros: Record<string, string> = {};
+  const out: Record<string, unknown> = {};
+
+  if (opts.strict) {
+    for (const k of Object.keys(body)) {
+      if (!(k in spec)) erros[k] = 'campo desconhecido';
+    }
+  }
+
+  for (const [k, fn] of Object.entries(spec)) {
+    if (!(k in body)) continue;
+    if (body[k] === null) {
+      if (opts.require?.includes(k as keyof T)) erros[k] = 'nao pode ser nulo';
+      else out[k] = null;
+      continue;
+    }
+    const r = fn(body[k]);
+    if ('err' in r) erros[k] = r.err;
+    else out[k] = r.v;
+  }
+
+  for (const k of opts.require ?? []) {
+    if (!(k in out)) erros[k as string] ??= 'obrigatorio';
+  }
+
+  if (Object.keys(erros).length) return { error: problem('INVALID', 'campos invalidos', { campos: erros }) };
+  if (Object.keys(out).length === 0) return { error: problem('BAD_BODY', 'envie ao menos um campo') };
+  return { data: out as never };
+}

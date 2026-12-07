@@ -197,3 +197,11 @@ Pontos de atenção: a política de `slots.ts` (3 horários fixos, máx. 2/dia, 
 - Mesmo roteiro + mesma voz = mesmo arquivo: repetir responde 200 sem gastar de novo (201 quando gerou). Roteiro novo troca a narração (fica um só áudio de narração por vídeo).
 - Recusas: sem roteiro (422), sem perfil de voz (422), roteiro com menos de 20 ou mais de 60.000 caracteres, provedor diferente de ElevenLabs, teto de custo do vídeo (429), kill switch (503), provedor com erro (503).
 - A chamada é síncrona (um roteiro de 10 minutos leva alguns segundos por trecho). `rate` e `pitch` do perfil de voz ainda não são aplicados.
+
+## Imagens
+
+- `POST /api/v1/videos/:video/imagens` (escopo `write`): divide o roteiro em cenas (uma por ~600 caracteres, no máximo 40), gera uma imagem 16:9 por cena no Gemini e guarda como assets `imagem` (licença `own`, origem `ai:<modelo>`), na ordem do vídeo. O vídeo fica marcado como `synthetic`.
+- Configuração no serviço que roda o painel: `GEMINI_API_KEY` (obrigatória) e `IMAGE_MODEL` (padrão `gemini-2.5-flash-image`). O estilo vem da setting `image_style` (texto); sem ela usa "ilustração cinematográfica escura, estilo documentário".
+- O prompt de cada cena é o estilo + o trecho do roteiro (até 400 caracteres) + proibições (sem texto, sem marca d'água, sem rosto de pessoa real). Ainda não há um passo que escreva prompts visuais melhores a partir do roteiro.
+- Cada imagem é guardada pelo hash (modelo + prompt): repetir não gasta de novo; se a chamada falhar no meio, o que já saiu fica e a próxima tentativa continua dali. Imagens de cenas que saíram do roteiro são removidas. Custo: `imagem`, ~4 centavos por imagem (migração `013_custo_imagem`).
+- Não foi testado contra o Gemini real (a chave disponível na sessão não tem a API ligada); o formato da resposta foi coberto por teste com resposta simulada.

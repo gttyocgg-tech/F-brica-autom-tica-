@@ -9,6 +9,7 @@ export const PRICE_CENTS: Record<string, number> = {
   quota_unit: 0,
   tts_char: 0.0016,
   storage_gb_day: 0.02,
+  imagem: 4.0, // ~US$ 0,04 por imagem gerada
 };
 
 export async function recordCost(videoId: string | null, channelId: string | null, kind: keyof typeof PRICE_CENTS, qty: number): Promise<void> {

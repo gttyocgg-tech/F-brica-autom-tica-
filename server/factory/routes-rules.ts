@@ -8,6 +8,7 @@ import { enqueue } from './render.ts';
 import { publicarCompleto, publicarDoStorage } from './publish-tx.ts';
 import { emitir } from './routes-events.ts';
 import { narrarVideo, NarracaoError } from './narracao.ts';
+import { ilustrarVideo, ImagensError } from './imagens.ts';
 
 interface Ctx { body: Record<string, unknown> }
 
@@ -76,6 +77,23 @@ export async function narrar(video: string, auth?: Auth) {
     } catch (e) {
       if (e instanceof NarracaoError) throw new RuleError(e.code === 'UNAVAILABLE' ? 'UNAVAILABLE' : e.code, e.message);
       if (/^tts \d+/.test((e as Error).message)) throw new RuleError('UNAVAILABLE', 'o provedor de voz recusou ou falhou; tente de novo');
+      if ((e as Error).name === 'BudgetExceeded') throw new RuleError('QUOTA', (e as Error).message);
+      throw e;
+    }
+  });
+}
+
+/** POST /api/v1/videos/:video/imagens — gera uma imagem por cena do roteiro e guarda como assets. */
+export async function ilustrar(video: string, auth?: Auth) {
+  return guard(async () => {
+    const { rows } = await pool.query<{ channel_id: string }>(`SELECT channel_id FROM videos WHERE id = $1`, [video]);
+    if (!rows[0]) throw new RuleError('NOT_FOUND', 'video inexistente');
+    if (auth && !channelScope(auth, rows[0].channel_id)) throw new RuleError('FORBIDDEN', 'token de outro canal');
+    try {
+      return ok(await ilustrarVideo(video), { status: 201 });
+    } catch (e) {
+      if (e instanceof ImagensError) throw new RuleError(e.code, e.message);
+      if (/^img /.test((e as Error).message)) throw new RuleError('UNAVAILABLE', 'o gerador de imagens recusou ou falhou; tente de novo (o que já foi gerado fica guardado)');
       if ((e as Error).name === 'BudgetExceeded') throw new RuleError('QUOTA', (e as Error).message);
       throw e;
     }

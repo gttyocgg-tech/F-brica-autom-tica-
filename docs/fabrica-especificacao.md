@@ -169,3 +169,9 @@ Pontos de atenção: a política de `slots.ts` (3 horários fixos, máx. 2/dia, 
 - **CORS** só para as origens de `CORS_ORIGIN` (vírgula, ou `*`). Erro inesperado devolve `INTERNAL` sem expor a mensagem.
 - **Primeiro admin**: `bootstrap` exige `FABRICA_BOOTSTRAP_SECRET` (16+ caracteres) no header `x-bootstrap-secret`; só cria se não houver admin e duas chamadas simultâneas criam uma só.
 - Scripts: `npm run factory:migrar | factory:render | factory:outbox`.
+
+## Banco no Railway
+
+- Projeto `dark`: serviço **Postgres** (template oficial, volume de 5 GB) ao lado do `office3d`.
+- `office3d` tem `DATABASE_URL = ${{Postgres.DATABASE_URL}}` (rede interna) e **pré-deploy** `node db/migrate.mjs`: a cada deploy as migrações pendentes rodam antes de o painel subir. Se uma falhar, o deploy não troca a versão em execução. Migração já aplicada e editada = divergência (sai com código 2, nada é aplicado).
+- O painel atual ainda não usa o banco: só o executor de migrações. Os workers (`factory:render`, `factory:outbox`) precisam de serviços próprios, com o mesmo `DATABASE_URL`, quando forem ligados.

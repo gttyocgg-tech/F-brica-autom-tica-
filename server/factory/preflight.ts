@@ -2,8 +2,11 @@
 // server/factory/preflight.ts  (13)
 // ============================================================
 import { spawn } from 'node:child_process';
-import { statSync } from 'node:fs';
+import { mkdtempSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { pool } from './db.ts';
+import { get } from './s3.ts';
 
 const MIN_W = 1280;
 const MIN_H = 720;
@@ -108,4 +111,28 @@ export async function assertAssetsApproved(videoId: string): Promise<void> {
     [videoId],
   );
   if (rows.length) throw new Error(`assets sem pré-voo aprovado: ${rows.map((r) => r.role).join(', ')}`);
+}
+
+/** Pré-voo de um asset que está no storage: baixa para um temporário, mede e apaga. */
+export async function preflightAssetPorId(assetId: string): Promise<PreflightResult> {
+  const { rows } = await pool.query<{ storage_key: string }>(`SELECT storage_key FROM assets WHERE id = $1`, [assetId]);
+  const falha = async (id: string) => {
+    const r = { ok: false, checks: [{ id, ok: false }] };
+    await persist(assetId, r);
+    return r;
+  };
+  if (!rows[0]) return { ok: false, checks: [{ id: 'existe', ok: false }] }; // sem asset não há onde gravar o resultado (FK)
+
+  const bytes = await get(rows[0].storage_key);
+  if (!bytes) return falha('baixavel');
+  await pool.query(`UPDATE assets SET bytes = $2 WHERE id = $1`, [assetId, bytes.length]);
+
+  const dir = mkdtempSync(join(tmpdir(), 'pf-'));
+  try {
+    const local = join(dir, 'a');
+    writeFileSync(local, bytes);
+    return await preflightAsset(assetId, local);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 }

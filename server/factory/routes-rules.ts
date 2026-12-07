@@ -5,7 +5,7 @@ import { guard, assertPodePublicar, assertPodeRender, assertPodeAprovar, RuleErr
 import { ok, accepted, channelScope, type Auth } from './http-kit.ts';
 import { pool } from './db.ts';
 import { enqueue } from './render.ts';
-import { publicarCompleto } from './publish-tx.ts';
+import { publicarCompleto, publicarDoStorage } from './publish-tx.ts';
 import { emitir } from './routes-events.ts';
 
 interface Ctx { body: Record<string, unknown> }
@@ -45,11 +45,14 @@ export async function publicar(video: string, ctx: Ctx, auth?: Auth) {
   return guard(async () => {
     const v = await assertPodePublicar(video);
     checarCanal(v, auth);
+    // sem filePath, publica o render que está no storage
     const filePath = String(ctx.body.filePath ?? '');
-    if (filePath.length < 3) throw new RuleError('INVALID', 'filePath obrigatorio');
+    const publishAt = (ctx.body.publishAt as string | undefined) ?? null;
 
     try {
-      const { youtubeId } = await publicarCompleto(video, filePath, (ctx.body.publishAt as string | undefined) ?? null);
+      const { youtubeId } = filePath.length >= 3
+        ? await publicarCompleto(video, filePath, publishAt)
+        : await publicarDoStorage(video, publishAt);
       return ok({ youtubeId }, { status: 201 });
     } catch (e) {
       if (e instanceof RuleError) throw e;

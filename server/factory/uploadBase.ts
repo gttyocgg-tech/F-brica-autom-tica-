@@ -31,16 +31,31 @@ export async function reserveUpload(contentHash: string, videoId: string, channe
   return row;
 }
 
+/** De onde saem os bytes do vídeo: disco local ou storage. `open(offset)` devolve o stream a partir do byte offset. */
+export interface FonteVideo {
+  bytes: number;
+  open: (offset: number) => Promise<ReadableStream>;
+}
+
+export const fonteDeArquivo = (path: string): FonteVideo => ({
+  bytes: statSync(path).size,
+  open: async (offset) => Readable.toWeb(createReadStream(path, { start: offset })) as ReadableStream,
+});
+
 export interface UploadOpts {
   accessToken: string;
-  filePath: string;
+  /** Use filePath OU source. */
+  filePath?: string;
+  source?: FonteVideo;
   contentHash: string;
   meta: { title: string; description: string; tags: string[]; language: string };
   publishAtIso?: string | null;
 }
 
 export async function uploadResumable(o: UploadOpts): Promise<string> {
-  const bytes = statSync(o.filePath).size;
+  const fonte = o.source ?? (o.filePath ? fonteDeArquivo(o.filePath) : null);
+  if (!fonte) throw new Error('uploadResumable precisa de filePath ou source');
+  const bytes = fonte.bytes;
   const lang = o.meta.language;
 
   let session =
@@ -98,7 +113,7 @@ export async function uploadResumable(o: UploadOpts): Promise<string> {
       'Content-Length': String(bytes - offset),
       'Content-Range': `bytes ${offset}-${bytes - 1}/${bytes}`,
     },
-    body: Readable.toWeb(createReadStream(o.filePath, { start: offset })) as ReadableStream,
+    body: await fonte.open(offset),
     duplex: 'half',
   } as RequestInit);
 

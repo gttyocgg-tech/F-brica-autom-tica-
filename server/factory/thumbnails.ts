@@ -1,7 +1,9 @@
 // ============================================================
 // server/factory/thumbnails.ts  (9 + 8)
 // ============================================================
+import { spawn } from 'node:child_process';
 import { pool } from './db.ts';
+import { get } from './s3.ts';
 
 export interface ThumbReport {
   contrast: number;
@@ -102,4 +104,26 @@ export async function recordCtr(videoId: string, ctrByVariant: Record<number, nu
     [videoId],
   );
   return rows[0]?.id ?? null;
+}
+
+/** Baixa a capa do storage, converte para RGBA 640x360 e mede. */
+export async function analisarCapa(key: string): Promise<ThumbReport> {
+  const bytes = await get(key);
+  if (!bytes) throw new Error('capa nao encontrada');
+
+  const W = 640, H = 360;
+  return new Promise((resolve, reject) => {
+    const p = spawn('ffmpeg', ['-v', 'error', '-i', 'pipe:0', '-vf', `scale=${W}:${H}`, '-f', 'rawvideo', '-pix_fmt', 'rgba', '-']);
+    const chunks: Buffer[] = [];
+    p.stdout.on('data', (b) => chunks.push(b));
+    p.stderr.on('data', () => {});
+    p.stdin.on('error', () => {}); // ffmpeg pode fechar a entrada antes de ler tudo
+    p.on('error', reject);
+    p.on('close', () => {
+      const px = Buffer.concat(chunks);
+      if (px.length < W * H * 4) return reject(new Error('frame incompleto (imagem invalida?)'));
+      resolve(analyzeThumbnail(px, W, H));
+    });
+    p.stdin.end(bytes);
+  });
 }

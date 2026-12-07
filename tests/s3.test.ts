@@ -169,7 +169,8 @@ describe('putFile (streaming)', () => {
     await new Promise<void>((r) => srv.listen(0, '127.0.0.1', r));
     vi.stubEnv('R2_ENDPOINT', `http://127.0.0.1:${(srv.address() as { port: number }).port}`);
     try {
-      await putFile('videos/a b.mp4', arq, 'video/mp4');
+      const feito = await putFile('videos/a b.mp4', arq, 'video/mp4');
+      expect(feito).toEqual({ sha256: createHash('sha256').update(conteudo).digest('hex'), bytes: conteudo.length });
       expect(vistos[0]).toMatchObject({ m: 'PUT', p: '/fabrica/videos/a%20b.mp4', len: String(conteudo.length), bytes: conteudo.length, ct: 'video/mp4' });
       expect(vistos[0].sha).toBe(createHash('sha256').update(conteudo).digest('hex'));
       expect(vistos[0].sha).toBe(vistos[0].shaCorpo);

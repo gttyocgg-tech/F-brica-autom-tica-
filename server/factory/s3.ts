@@ -107,7 +107,7 @@ function sha256Arquivo(caminho: string): Promise<string> {
 }
 
 /** Envia um arquivo do disco por streaming: a memória não cresce com o tamanho do arquivo. */
-export async function putFile(key: string, caminho: string, contentType = 'application/octet-stream') {
+export async function putFile(key: string, caminho: string, contentType = 'application/octet-stream'): Promise<{ sha256: string; bytes: number }> {
   const bytes = statSync(caminho).size;
   if (bytes > MAX_PUT) throw new Error(`arquivo de ${(bytes / 1024 ** 3).toFixed(1)} GiB passa do limite de 5 GiB por envio`);
 
@@ -123,6 +123,7 @@ export async function putFile(key: string, caminho: string, contentType = 'appli
     duplex: 'half',
   } as RequestInit);
   if (!r.ok) throw new Error(`s3 put ${r.status}: ${await r.text()}`);
+  return { sha256: hash, bytes };
 }
 
 export async function del(key: string): Promise<boolean> {

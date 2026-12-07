@@ -10,11 +10,16 @@ import { enfileirar } from './outbox.ts';
 import { withQuota, UNITS } from './quota.ts';
 import { withChannelLock } from './locks.ts';
 import { uploadResumable, fileHash, AlreadyUploaded } from './uploadBase.ts';
+import { abrirDoStorage } from './render-r2.ts';
 
 export interface Preparo {
   videoId: string;
   channelId: string;
-  filePath: string;
+  /** Arquivo local (publicarCompleto) ... */
+  filePath?: string;
+  /** ... ou objeto no storage (publicarDoStorage): chave e tamanho vêm do registro do render. */
+  key?: string;
+  bytes?: number;
   hash: string;
   meta: { title: string; description: string; tags: string[]; language: string };
   publishAtIso: string | null;
@@ -22,6 +27,28 @@ export interface Preparo {
 
 /** Fase 1. Se commitar, o vídeo está em 'enviando' e o evento está no outbox. */
 export async function preparar(videoId: string, filePath: string, publishAtIso: string | null): Promise<Preparo> {
+  return prepararCom(videoId, publishAtIso, async () => ({ filePath, hash: fileHash(filePath) }));
+}
+
+/** Fase 1 sem arquivo local: usa o render registrado no storage (chave, tamanho e sha256). */
+export async function prepararDoStorage(videoId: string, publishAtIso: string | null): Promise<Preparo> {
+  return prepararCom(videoId, publishAtIso, async (c) => {
+    const { rows } = await c.query<{ key: string | null; sha256: string | null; bytes: string | null }>(
+      `SELECT v.rendered_key AS key, o.sha256, o.bytes
+         FROM videos v LEFT JOIN storage_objects o ON o.key = v.rendered_key AND o.deleted_at IS NULL
+        WHERE v.id = $1`, [videoId]);
+    const r = rows[0];
+    if (!r?.key) throw new RuleError('CONFLICT', 'video sem render no storage');
+    if (!r.sha256 || !r.bytes) throw new RuleError('CONFLICT', 'render sem hash registrado');
+    return { key: r.key, bytes: Number(r.bytes), hash: r.sha256 };
+  });
+}
+
+type Origem = Pick<Preparo, 'filePath' | 'key' | 'bytes' | 'hash'>;
+
+async function prepararCom(
+  videoId: string, publishAtIso: string | null, origem: (c: Parameters<Parameters<typeof tx>[0]>[0]) => Promise<Origem>,
+): Promise<Preparo> {
   return tx(async (c) => {
     // assertPodePublicar já confere canal ativo e strikes, e trava a linha do vídeo
     const v = await assertPodePublicar(videoId, c);
@@ -30,7 +57,8 @@ export async function preparar(videoId: string, filePath: string, publishAtIso: 
       `SELECT title, description, tags, language FROM videos WHERE id = $1`, [videoId],
     );
 
-    const hash = fileHash(filePath);
+    const o = await origem(c);
+    const hash = o.hash;
     const res = await c.query<{ state: string; youtube_id: string | null }>(
       `INSERT INTO uploads (content_hash, video_id, channel_id, state)
        VALUES ($1,$2,$3,'reserved')
@@ -47,7 +75,7 @@ export async function preparar(videoId: string, filePath: string, publishAtIso: 
     await c.query(`UPDATE videos SET state = 'enviando' WHERE id = $1`, [videoId]);
     await enfileirar(c, v.channel_id, 'video.enviando', { videoId });
 
-    return { videoId, channelId: v.channel_id, filePath, hash, meta: rows[0], publishAtIso };
+    return { videoId, channelId: v.channel_id, ...o, meta: rows[0], publishAtIso };
   });
 }
 
@@ -56,8 +84,10 @@ export async function enviar(p: Preparo): Promise<string> {
   return withChannelLock(p.channelId, () =>
     withQuota(p.channelId, UNITS.videos_insert, (token) =>
       uploadResumable({
-        accessToken: token, filePath: p.filePath, contentHash: p.hash,
-        meta: p.meta, publishAtIso: p.publishAtIso,
+        accessToken: token, contentHash: p.hash, meta: p.meta, publishAtIso: p.publishAtIso,
+        ...(p.key
+          ? { source: { bytes: p.bytes!, open: async (off: number) => (await abrirDoStorage(p.key!, off)).stream } }
+          : { filePath: p.filePath }),
       }),
     ),
   );
@@ -99,11 +129,20 @@ async function adotarEnvioExistente(videoId: string, youtubeId: string) {
   });
 }
 
-/** Orquestra as três fases. */
-export async function publicarCompleto(videoId: string, filePath: string, publishAtIso: string | null) {
+/** Orquestra as três fases a partir de um arquivo local. */
+export function publicarCompleto(videoId: string, filePath: string, publishAtIso: string | null) {
+  return orquestrar(videoId, () => preparar(videoId, filePath, publishAtIso));
+}
+
+/** Orquestra as três fases a partir do render guardado no storage (sem arquivo local). */
+export function publicarDoStorage(videoId: string, publishAtIso: string | null) {
+  return orquestrar(videoId, () => prepararDoStorage(videoId, publishAtIso));
+}
+
+async function orquestrar(videoId: string, fase1: () => Promise<Preparo>): Promise<{ youtubeId: string }> {
   let p: Preparo;
   try {
-    p = await preparar(videoId, filePath, publishAtIso);
+    p = await fase1();
   } catch (e) {
     if (e instanceof AlreadyUploaded) {
       await adotarEnvioExistente(videoId, e.youtubeId);

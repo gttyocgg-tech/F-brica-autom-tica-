@@ -24,6 +24,7 @@ describe.skipIf(!DB || !TEM_FFMPEG)('renderParaStorage', () => {
   let srv: Server;
   let vistos: Visto[] = [];
   let respostaGet: Buffer | null = null;
+  let ignorarRange = false;
 
   const novoVideo = async () => {
     const ch = (await pool.query<{ id: string }>(`INSERT INTO channels (name) VALUES ('r2') RETURNING id`)).rows[0].id;
@@ -44,8 +45,16 @@ describe.skipIf(!DB || !TEM_FFMPEG)('renderParaStorage', () => {
           ct: String(req.headers['content-type']), len: String(req.headers['content-length']),
         });
         if (req.method === 'GET' && respostaGet) {
-          res.setHeader('content-length', respostaGet.length);
-          res.end(respostaGet);
+          const m = /^bytes=(\d+)-$/.exec(String(req.headers.range ?? ''));
+          if (m && !ignorarRange) {
+            const resto = respostaGet.subarray(Number(m[1]));
+            res.statusCode = 206;
+            res.setHeader('content-length', resto.length);
+            res.end(resto);
+          } else {
+            res.setHeader('content-length', respostaGet.length);
+            res.end(respostaGet);
+          }
         } else res.end();
       });
     });
@@ -59,6 +68,7 @@ describe.skipIf(!DB || !TEM_FFMPEG)('renderParaStorage', () => {
   afterEach(() => {
     vistos = [];
     respostaGet = null;
+    ignorarRange = false;
   });
   afterAll(async () => {
     srv?.close();
@@ -79,8 +89,11 @@ describe.skipIf(!DB || !TEM_FFMPEG)('renderParaStorage', () => {
     expect(vistos[0]).toMatchObject({ m: 'PUT', p: `/fabrica/${out.key}`, bytes: out.bytes, ct: 'video/mp4', len: String(out.bytes) });
     expect(vistos[0].sha).toBe(vistos[0].shaCorpo); // o hash assinado é o do que realmente chegou
 
-    const { rows } = await pool.query(`SELECT tier, bytes FROM storage_objects WHERE key = $1`, [out.key]);
-    expect(rows[0]).toMatchObject({ tier: 'intermediate', bytes: String(out.bytes) });
+    expect(out.sha256).toBe(vistos[0].shaCorpo); // o hash devolvido é o do que chegou ao storage
+    const { rows } = await pool.query(`SELECT tier, bytes, sha256 FROM storage_objects WHERE key = $1`, [out.key]);
+    expect(rows[0]).toMatchObject({ tier: 'intermediate', bytes: String(out.bytes), sha256: out.sha256 });
+    const v = await pool.query(`SELECT rendered_key FROM videos WHERE id = $1`, [video]);
+    expect(v.rows[0].rendered_key).toBe(out.key);
     const custo = await pool.query(`SELECT 1 FROM cost_entries WHERE video_id = $1 AND kind = 'cpu_min'`, [video]);
     expect(custo.rowCount).toBe(1);
     expect(pastasTemp(job)).toEqual([]);
@@ -143,5 +156,24 @@ describe.skipIf(!DB || !TEM_FFMPEG)('renderParaStorage', () => {
     );
     expect(rows[0].tier).toBe('final');
     expect(rows[0].ate).toBeGreaterThan(300);
+  });
+
+  it('abrirDoStorage com offset pede Range e devolve só o resto', async () => {
+    const video = await novoVideo();
+    const key = `render/${video}/y.mp4`;
+    await pool.query(`INSERT INTO storage_objects (key, video_id, tier, bytes, delete_after) VALUES ($1,$2,'intermediate',10, now() + interval '7 days')`, [key, video]);
+    respostaGet = Buffer.from('0123456789');
+
+    const { stream, bytes } = await abrirDoStorage(key, 6);
+    expect(bytes).toBe(4);
+    expect(Buffer.from(await new Response(stream).arrayBuffer()).toString()).toBe('6789');
+  });
+
+  it('abrirDoStorage recusa quando o storage ignora o Range', async () => {
+    const video = await novoVideo();
+    const key = `render/${video}/z.mp4`;
+    respostaGet = Buffer.from('0123456789');
+    ignorarRange = true;
+    await expect(abrirDoStorage(key, 6)).rejects.toThrow(/ignorou o Range/);
   });
 });

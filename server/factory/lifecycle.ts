@@ -11,13 +11,13 @@ const RETAIN_DAYS: Record<string, number> = {
   manifest: 3650,
 };
 
-export async function trackObject(key: string, videoId: string | null, tier: keyof typeof RETAIN_DAYS, bytes: number) {
+export async function trackObject(key: string, videoId: string | null, tier: keyof typeof RETAIN_DAYS, bytes: number, sha256: string | null = null) {
   const days = RETAIN_DAYS[tier];
   await pool.query(
-    `INSERT INTO storage_objects (key, video_id, tier, bytes, delete_after)
-     VALUES ($1,$2,$3,$4, now() + ($5 || ' days')::interval)
-     ON CONFLICT (key) DO UPDATE SET bytes = EXCLUDED.bytes`,
-    [key, videoId, tier, bytes, days],
+    `INSERT INTO storage_objects (key, video_id, tier, bytes, sha256, delete_after)
+     VALUES ($1,$2,$3,$4,$6, now() + ($5 || ' days')::interval)
+     ON CONFLICT (key) DO UPDATE SET bytes = EXCLUDED.bytes, sha256 = COALESCE(EXCLUDED.sha256, storage_objects.sha256)`,
+    [key, videoId, tier, bytes, days, sha256],
   );
 }
 

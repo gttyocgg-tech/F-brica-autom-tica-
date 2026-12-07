@@ -11,6 +11,10 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 const MAX_BODY = 300_000;
 let mod: Promise<typeof import('./factory/painel.ts')> | null = null;
 const carregar = () => (mod ??= import('./factory/painel.ts'));
+let ag: Promise<typeof import('./factory/agentes.ts')> | null = null;
+const carregarAgentes = () => (ag ??= import('./factory/agentes.ts'));
+let ia: Promise<typeof import('./factory/llm.ts')> | null = null;
+const carregarLlm = () => (ia ??= import('./factory/llm.ts'));
 
 function enviar(res: ServerResponse, status: number, body: unknown): void {
   res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
@@ -35,7 +39,7 @@ async function corpo(req: IncomingMessage): Promise<Record<string, unknown> | nu
   }
 }
 
-export async function handlePainel(req: IncomingMessage, res: ServerResponse, pathname: string): Promise<void> {
+export async function handlePainel(req: IncomingMessage, res: ServerResponse, pathname: string, search = ''): Promise<void> {
   if (!process.env.DATABASE_URL) return erro(res, 503, 'UNAVAILABLE', 'o banco de dados não está ligado neste servidor');
   const metodo = req.method ?? 'GET';
   try {
@@ -43,6 +47,14 @@ export async function handlePainel(req: IncomingMessage, res: ServerResponse, pa
     if (pathname === '/api/painel/producao' && metodo === 'GET') {
       const r = await p.listar();
       return enviar(res, r.status, r.body);
+    }
+    if (pathname === '/api/painel/chat' && metodo === 'GET') {
+      const a = await carregarAgentes();
+      const q = new URLSearchParams(search);
+      const agente = q.get('agente');
+      if (!a.ehAgente(agente)) return erro(res, 422, 'INVALID', 'agente desconhecido');
+      const provedor = (await carregarLlm()).provedor();
+      return enviar(res, 200, { ...(await a.conversa(q.get('canalId') ?? '', agente)), ia: provedor });
     }
     if (metodo !== 'POST') return erro(res, 404, 'NOT_FOUND', 'rota inexistente');
 
@@ -56,6 +68,27 @@ export async function handlePainel(req: IncomingMessage, res: ServerResponse, pa
       const r = await p.criarVideo(b);
       return enviar(res, r.status, r.body);
     }
+    if (pathname === '/api/painel/chat') {
+      const a = await carregarAgentes();
+      if (!a.ehAgente(b.agente)) return erro(res, 422, 'INVALID', 'agente desconhecido');
+      return enviar(res, 200, await a.enviar(String(b.canalId ?? ''), b.agente, typeof b.texto === 'string' ? b.texto : ''));
+    }
+    if (pathname === '/api/painel/ideias/criar') {
+      const a = await carregarAgentes();
+      const ids = Array.isArray(b.ids) ? b.ids.filter((x): x is string => typeof x === 'string') : [];
+      return enviar(res, 201, await a.criarVideosDeIdeias(String(b.canalId ?? ''), ids));
+    }
+    const mi = /^\/api\/painel\/ideias\/([^/]+)\/(aprovar|rejeitar)$/.exec(pathname);
+    if (mi) {
+      const a = await carregarAgentes();
+      await a.marcarIdeia(decodeURIComponent(mi[1]), mi[2] === 'aprovar' ? 'aprovada' : 'rejeitada');
+      return enviar(res, 200, { ok: true });
+    }
+    const mr = /^\/api\/painel\/videos\/([^/]+)\/roteiro$/.exec(pathname);
+    if (mr) {
+      const a = await carregarAgentes();
+      return enviar(res, 200, await a.escreverRoteiro(decodeURIComponent(mr[1])));
+    }
     const m = /^\/api\/painel\/videos\/([^/]+)\/(produzir|auditar|aprovar|publicar)$/.exec(pathname);
     if (m) {
       const r = await p.agir(decodeURIComponent(m[1]), m[2] as (typeof p.ACOES)[number]);
@@ -63,6 +96,9 @@ export async function handlePainel(req: IncomingMessage, res: ServerResponse, pa
     }
     return erro(res, 404, 'NOT_FOUND', 'rota inexistente');
   } catch (e) {
+    const x = e as { status?: unknown; code?: unknown; name?: string };
+    if (e instanceof Error && e.name === 'Error' && typeof x.status === 'number' && typeof x.code === 'string') return erro(res, x.status, x.code, e.message);
+    if (e instanceof Error && /invalid input syntax for type uuid/.test(e.message)) return erro(res, 404, 'NOT_FOUND', 'não encontrado');
     console.error(`[painel] ${metodo} ${pathname}: ${(e as Error).message}`);
     return erro(res, 500, 'INTERNAL', 'erro interno');
   }

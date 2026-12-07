@@ -14,7 +14,7 @@ export interface PVideo {
   problemas: string[];
 }
 export interface PLista { canais: PCanal[]; videos: PVideo[] }
-export type PAcao = 'produzir' | 'auditar' | 'aprovar' | 'publicar';
+export type PAcao = 'produzir' | 'auditar' | 'aprovar' | 'publicar' | 'roteiro';
 
 export class PainelError extends Error {
   constructor(readonly kind: 'senha' | 'banco' | 'rede' | 'recusado', message: string) {
@@ -66,7 +66,10 @@ export function andamento(v: PVideo): string {
 
 export function botoes(v: PVideo): { acao: PAcao; texto: string }[] {
   const ocupado = v.producao?.status === 'running' || (v.estado === 'render' && (v.render?.status === 'queued' || v.render?.status === 'running'));
-  if (['roteiro', 'assets', 'render'].includes(v.estado)) return ocupado ? [] : [{ acao: 'produzir', texto: v.producao || v.render ? 'Produzir de novo' : 'Produzir vídeo' }];
+  if (v.estado === 'pauta') return [{ acao: 'roteiro', texto: 'Escrever roteiro' }];
+  if (['roteiro', 'assets', 'render'].includes(v.estado)) {
+    return ocupado ? [] : [{ acao: 'produzir', texto: v.producao || v.render ? 'Produzir de novo' : 'Produzir vídeo' }, ...(v.estado === 'roteiro' ? [{ acao: 'roteiro' as const, texto: 'Reescrever roteiro' }] : [])];
+  }
   if (v.estado === 'auditoria') return [{ acao: 'auditar', texto: 'Auditar' }];
   if (v.estado === 'revisao') return [{ acao: 'auditar', texto: 'Auditar de novo' }, { acao: 'aprovar', texto: 'Aprovar' }];
   if (v.estado === 'aprovado') return [{ acao: 'publicar', texto: 'Publicar no YouTube' }];

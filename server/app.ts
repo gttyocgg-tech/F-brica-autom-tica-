@@ -307,7 +307,7 @@ export async function startServer(opts: StartServerOptions): Promise<RunningServ
     if (pathname === '/api/painel' || pathname.startsWith('/api/painel/')) {
       if (!isAdmin(req)) return sendError(res, 401, 'unauthorized');
       if (!limiter.take()) return sendError(res, 429, 'rate_limited', { 'Retry-After': String(limiter.retryAfterSeconds()) });
-      await handlePainel(req, res, pathname);
+      await handlePainel(req, res, pathname, search);
       return;
     }
     if (pathname === '/api/health') {

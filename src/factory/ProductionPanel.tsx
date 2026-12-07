@@ -7,6 +7,7 @@ const inputCls = 'w-full rounded-md border border-ink-700 bg-ink-900 px-2.5 py-2
 const btnCls = 'rounded-md border border-brand/60 bg-brand/10 px-3 py-1.5 text-xs text-brand hover:bg-brand/20 disabled:opacity-50';
 
 function descreve(acao: PAcao, r: Record<string, unknown>): string {
+  if (acao === 'roteiro') return 'Roteiro escrito. Agora toque em "Produzir vídeo".';
   if (acao === 'produzir') return 'Pronto, comecei a produzir. Acompanhe aqui.';
   if (acao === 'aprovar') return 'Vídeo aprovado.';
   if (acao === 'publicar') return 'Publicado.';

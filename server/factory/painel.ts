@@ -25,6 +25,8 @@ const ESPEC_PADRAO: TemplateSpec = {
   loudnessLufs: -16,
 };
 
+export const templatePadrao = () => activeTemplate('padrao').catch(() => publishTemplate('padrao', ESPEC_PADRAO));
+
 const dePrb = (r: Reply): Resp =>
   r.status >= 400
     ? erro(r.status, String((r.body as { code?: string })?.code ?? 'ERRO'), String((r.body as { detail?: string })?.detail ?? 'recusado'))
@@ -75,7 +77,7 @@ export async function criarVideo(b: Record<string, unknown>): Promise<Resp> {
 
   const { rows: vp } = await pool.query<{ id: string }>(`SELECT id FROM voice_profiles WHERE channel_id = $1`, [canalId]);
   if (!vp[0]) return erro(422, 'INVALID', 'esse canal ainda não tem voz configurada');
-  const tpl = await activeTemplate('padrao').catch(() => publishTemplate('padrao', ESPEC_PADRAO));
+  const tpl = await templatePadrao();
 
   const id = await tx(async (c) => {
     const v = await c.query<{ id: string }>(

@@ -6,7 +6,8 @@ const v = (o: Partial<PVideo>): PVideo => ({ ...base, ...o });
 const acoes = (x: PVideo) => botoes(x).map((b) => b.acao);
 
 describe('botões por estado', () => {
-  it('roteiro pronto: produzir', () => expect(botoes(v({}))).toEqual([{ acao: 'produzir', texto: 'Produzir vídeo' }]));
+  it('roteiro pronto: produzir (ou reescrever)', () => expect(botoes(v({}))).toEqual([{ acao: 'produzir', texto: 'Produzir vídeo' }, { acao: 'roteiro', texto: 'Reescrever roteiro' }]));
+  it('pauta: escrever roteiro', () => expect(acoes(v({ estado: 'pauta' }))).toEqual(['roteiro']));
   it('produção rodando: nenhum botão e frase do passo', () => {
     const x = v({ producao: { status: 'running', passo: 'imagens', erro: null, jobId: null } });
     expect(acoes(x)).toEqual([]);

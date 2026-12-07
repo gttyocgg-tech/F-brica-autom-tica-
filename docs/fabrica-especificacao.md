@@ -223,3 +223,14 @@ Pontos de atenção: a política de `slots.ts` (3 horários fixos, máx. 2/dia, 
 - Botões por estado: roteiro/assets/render -> Produzir vídeo; auditoria -> Auditar; revisão -> Auditar de novo e Aprovar; aprovado -> Publicar no YouTube (pede confirmação). Atualiza sozinho (3 s com algo em andamento, 10 s parado).
 - Auditar roda originalidade (só se o vídeo tem texto-fonte) e compliance. Sem texto-fonte a originalidade não é conferida e **Aprovar fica recusado** ("originalidade nao aprovada"). A checagem de capa do compliance também reprova enquanto não houver capa medida (ainda não existe gerador de capa).
 - Publicar depende do YouTube estar ligado ao canal (projeto/OAuth); sem isso o servidor responde com o motivo.
+
+## Conversa com os agentes e ideias do Pauteiro
+
+- Botão de conversa (modo LIVE, com a senha de administrador): escolhe o **canal** e o **agente**; cada par canal+agente tem a sua conversa (tabela `chat_messages`), sem misturar. No modo DEMO continua a conversa simulada.
+- **Pauteiro**: toda mensagem devolve **10 ideias novas** (`video_ideas`). Dá para **aprovar**, **descartar**, **aprovar todas**, pedir **mais 10** (ele recebe a lista do que já propôs e do que foi descartado, para não repetir) e **criar vídeo** das marcadas (ou das aprovadas). Criar = vídeo em estado `pauta`, com o template padrão, a voz do canal e a fonte (se veio de link).
+- **Link do YouTube** em qualquer conversa vira uma ideia já aprovada, sem gastar IA. Título: o que o usuário escrever junto ("título: X", ou um texto de 3+ palavras) ou o que o oEmbed do YouTube devolver.
+- **Roteirista**: o botão "Escrever roteiro" (em Produção, vídeo em `pauta`) escreve de 1.200 a 1.600 palavras e leva o vídeo para `roteiro`; "Reescrever roteiro" gera uma nova versão. Depois é "Produzir vídeo".
+- Demais agentes: conversa livre com a persona de cada um (eles orientam, não executam; as ações continuam nos botões).
+- **IA**: usa `ANTHROPIC_API_KEY` (Claude, modelo `claude-sonnet-5-5`) ou `GEMINI_API_KEY` (`gemini-2.5-flash`), o que estiver configurado (Anthropic tem prioridade). `CHAT_PROVIDER` força um, `CHAT_MODEL` troca o modelo. Sem chave, a conversa mostra o aviso e os links do YouTube continuam funcionando.
+- Rotas (senha de administrador): `GET /api/painel/chat?canalId&agente`, `POST /api/painel/chat`, `POST /api/painel/ideias/:id/(aprovar|rejeitar)`, `POST /api/painel/ideias/criar`, `POST /api/painel/videos/:id/roteiro`. Migração `015_chat`.
+- Não foi testado contra Gemini/Claude reais (sem chave nesta sessão); os testes usam um modelo falso e cobrem o formato esperado (JSON com `comentario` e `ideias`).

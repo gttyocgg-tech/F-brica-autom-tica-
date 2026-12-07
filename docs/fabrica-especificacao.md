@@ -158,3 +158,14 @@ Pontos de atenção: a política de `slots.ts` (3 horários fixos, máx. 2/dia, 
 - **gates.ts**: `metaDoVideo` (monta a Meta do compliance a partir do banco; sem capa medida reprova), `portaoRender`, `portaoPublicar` (respeita `compliance_block`) e `auditar` (grava as falhas em `audit_issues` sem duplicar e leva `auditoria` → `revisao` quando passa).
 - **thumbnails.analisarCapa(key)** e **preflight.preflightAssetPorId(assetId)**: baixam do storage, medem e não deixam temporário.
 - Não substituí os módulos de compliance, originalidade, CTA, retenção e concorrência pelas versões reescritas do lote: os atuais têm checagem de duplicata e licença, refinamento por LLM e testes que a troca quebraria.
+
+## Render no storage, integridade e acesso inicial (migração 012)
+
+- **render.ts** agora renderiza para disco efêmero, sobe para o storage (`renderParaStorage`) e leva o vídeo para `auditoria`. `args` do job **não** traz o arquivo de saída. O manifest é gravado na primeira tentativa; nas seguintes, conferido. Falha vira nova tentativa com espera (2^n minutos, coluna `next_attempt_at`); teto de custo estourado cancela o ffmpeg (`status = canceled`). O progresso do ffmpeg usa `out_time_ms`, que na verdade é em microssegundos.
+- **012_ajustes.sql**: apagar um vídeo apaga o que depende dele (assets, compliance, originalidade, auditoria, quedas de retenção, jobs, agenda, uploads); se houver linhas órfãs a migração falha de propósito. Flags `originality_block`/`compliance_block` gravadas como texto viram booleano. `render_jobs` ganha `seed`, `next_attempt_at`, `output_key`.
+- **settings**: `booleano()` e `numero()`.
+- **retenção**: as views vêm da API do YouTube (antes contava linhas da própria tabela, o que nunca chegava a 100 e travava a análise).
+- **aprovar** passa a exigir auditoria feita e aprovada, além de originalidade e sem erro grave aberto.
+- **CORS** só para as origens de `CORS_ORIGIN` (vírgula, ou `*`). Erro inesperado devolve `INTERNAL` sem expor a mensagem.
+- **Primeiro admin**: `bootstrap` exige `FABRICA_BOOTSTRAP_SECRET` (16+ caracteres) no header `x-bootstrap-secret`; só cria se não houver admin e duas chamadas simultâneas criam uma só.
+- Scripts: `npm run factory:migrar | factory:render | factory:outbox`.

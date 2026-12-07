@@ -2,6 +2,7 @@
 // server/factory/originality.ts
 // ============================================================
 import { pool } from './db.ts';
+import { booleano } from './settings.ts';
 
 const TOKEN = /[a-zà-ú0-9]+/gi;
 const GRAM = 4;
@@ -129,8 +130,7 @@ export async function runOriginality(videoId: string) {
 }
 
 export async function assertOriginality(videoId: string) {
-  const { rows } = await pool.query<{ value: boolean }>(`SELECT value FROM settings WHERE key = 'originality_block'`);
-  if (rows[0]?.value === false) return;
+  if (!(await booleano('originality_block', true))) return;
 
   const { rows: min } = await pool.query<{ value: number }>(`SELECT value FROM settings WHERE key = 'originality_min'`);
   const floor = Number(min[0]?.value ?? 0.25);

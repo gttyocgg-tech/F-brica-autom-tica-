@@ -8,6 +8,7 @@ import { assertAssetsApproved } from './preflight.ts';
 import { assertCompliance, runCompliance, type Meta } from './compliance.ts';
 import { assertCta, ctaSpec } from './cta.ts';
 import { analisarCapa } from './thumbnails.ts';
+import { booleano } from './settings.ts';
 
 export async function preRenderGate(videoId: string, meta: Meta, durationSec: number) {
   await assertOriginality(videoId);
@@ -50,8 +51,7 @@ export async function portaoRender(videoId: string) {
 
 /** Portão da publicação: compliance recalculado agora, com os dados atuais. Respeita `compliance_block`. */
 export async function portaoPublicar(videoId: string) {
-  const { rows } = await pool.query<{ value: unknown }>(`SELECT value FROM settings WHERE key = 'compliance_block'`);
-  if (rows[0]?.value === false) return;
+  if (!(await booleano('compliance_block', true))) return;
   await assertCompliance(videoId, await metaDoVideo(videoId));
 }
 

@@ -74,6 +74,10 @@ export async function assertPodeAprovar(videoId: string, q: Q = poolQ): Promise<
   const v = await carregar(videoId, q, true);
   assertTransicao(v, 'aprovar');
 
+  const aud = await q.query<{ passed: boolean }>(`SELECT passed FROM compliance_runs WHERE video_id = $1 ORDER BY created_at DESC LIMIT 1`, [videoId]);
+  if (!aud.rows[0]) throw new RuleError('CONFLICT', 'video nunca auditado');
+  if (!aud.rows[0].passed) throw new RuleError('CONFLICT', 'compliance reprovado');
+
   const graves = await q.query(`SELECT 1 FROM audit_issues WHERE video_id = $1 AND sev = 'grave' AND resolved_at IS NULL LIMIT 1`, [videoId]);
   if (graves.rowCount) throw new RuleError('CONFLICT', 'ha erro grave da auditoria em aberto');
 

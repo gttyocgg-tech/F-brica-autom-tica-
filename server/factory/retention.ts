@@ -49,6 +49,16 @@ function ymd(d: Date) {
   return d.toISOString().slice(0, 10);
 }
 
+/** Visualizações reais do vídeo (YouTube Data API). Falha de rede conta como 0 e o vídeo não é analisado ainda. */
+async function viewsDoVideo(accessToken: string, youtubeId: string): Promise<number> {
+  const r = await fetch(`https://www.googleapis.com/youtube/v3/videos?part=statistics&id=${encodeURIComponent(youtubeId)}`, {
+    headers: { Authorization: `Bearer ${accessToken}` },
+  });
+  if (!r.ok) return 0;
+  const j = (await r.json()) as { items?: { statistics?: { viewCount?: string } }[] };
+  return Number(j.items?.[0]?.statistics?.viewCount ?? 0);
+}
+
 /** Puxa a curva de retenção do vídeo e grava o snapshot do dia. */
 export async function collectRetention(accessToken: string, videoId: string, youtubeId: string, channelId: string) {
   const end = new Date();
@@ -71,14 +81,16 @@ export async function collectRetention(accessToken: string, videoId: string, you
   const j = (await r.json()) as { rows?: [number, number, number][] };
   if (!j.rows?.length) return { drops: [], views: 0 };
 
-  const { rows: meta } = await pool.query<{ views: string; dur: number }>(
-    `SELECT (SELECT count(*) FROM retention_snapshots WHERE video_id = $1) AS views,
-            (SELECT COALESCE(duration_sec, 0) FROM videos WHERE id = $1) AS dur`,
-    [videoId],
-  );
-  const views = Number(meta[0]?.views ?? 0);
+  const views = await viewsDoVideo(accessToken, youtubeId);
+  const { rows: meta } = await pool.query<{ dur: number }>(`SELECT COALESCE(duration_sec, 0) AS dur FROM videos WHERE id = $1`, [videoId]);
   const dur = Number(meta[0]?.dur ?? 0);
-  if (views < MIN_VIEWS) return { drops: [], views };
+  // grava as views mesmo quando ainda são poucas: o histórico mostra quando o vídeo passou do mínimo
+  await pool.query(
+    `INSERT INTO retention_snapshots (video_id, channel_id, day, views) VALUES ($1,$2,current_date,$3)
+     ON CONFLICT (video_id, day) DO UPDATE SET views = EXCLUDED.views`,
+    [videoId, channelId, views],
+  );
+  if (views < MIN_VIEWS || !dur) return { drops: [], views };
 
   const kept = detectDrops(j.rows, dur);
   for (const d of kept) {
@@ -90,12 +102,7 @@ export async function collectRetention(accessToken: string, videoId: string, you
   }
 
   const avg = j.rows.reduce((s, r2) => s + r2[1], 0) / j.rows.length;
-  await pool.query(
-    `INSERT INTO retention_snapshots (video_id, channel_id, day, views, watched_pct)
-     VALUES ($1,$2,current_date,$3,$4)
-     ON CONFLICT (video_id, day) DO UPDATE SET views = EXCLUDED.views, watched_pct = EXCLUDED.watched_pct`,
-    [videoId, channelId, views, avg],
-  );
+  await pool.query(`UPDATE retention_snapshots SET watched_pct = $2 WHERE video_id = $1 AND day = current_date`, [videoId, avg]);
 
   return { drops: kept, views };
 }

@@ -79,7 +79,7 @@ describe.skipIf(!DB || !TEM_FFMPEG)('renderParaStorage', () => {
   it('renderiza, sobe, registra e apaga o temporário', async () => {
     const video = await novoVideo();
     const job = crypto.randomUUID();
-    const out = await renderParaStorage(job, video, ARGS_OK, 'render');
+    const out = await renderParaStorage(job, video, ARGS_OK);
 
     expect(out.key).toBe(`render/${video}/${job}.mp4`);
     expect(out.bytes).toBeGreaterThan(10_000);
@@ -102,7 +102,7 @@ describe.skipIf(!DB || !TEM_FFMPEG)('renderParaStorage', () => {
   it('ffmpeg falha: nada é enviado e o temporário some', async () => {
     const video = await novoVideo();
     const job = crypto.randomUUID();
-    await expect(renderParaStorage(job, video, ['-i', '/nao/existe.mp4'], 'render')).rejects.toThrow(/ffmpeg/);
+    await expect(renderParaStorage(job, video, ['-i', '/nao/existe.mp4'])).rejects.toThrow(/ffmpeg/);
     expect(vistos).toHaveLength(0);
     expect(pastasTemp(job)).toEqual([]);
   });
@@ -111,7 +111,7 @@ describe.skipIf(!DB || !TEM_FFMPEG)('renderParaStorage', () => {
     const video = await novoVideo();
     const job = crypto.randomUUID();
     await expect(
-      renderParaStorage(job, video, ['-f', 'lavfi', '-i', 'testsrc=duration=0.1:size=16x16:rate=10', '-c:v', 'mpeg4'], 'render'),
+      renderParaStorage(job, video, ['-f', 'lavfi', '-i', 'testsrc=duration=0.1:size=16x16:rate=10', '-c:v', 'mpeg4']),
     ).rejects.toThrow(/saida suspeita/);
     expect(vistos).toHaveLength(0);
     expect(pastasTemp(job)).toEqual([]);
@@ -121,7 +121,7 @@ describe.skipIf(!DB || !TEM_FFMPEG)('renderParaStorage', () => {
     const video = await novoVideo();
     const job = crypto.randomUUID();
     const ac = new AbortController();
-    const p = renderParaStorage(job, video, ['-f', 'lavfi', '-i', 'testsrc=duration=600:size=1280x720:rate=30', '-c:v', 'libx264', '-preset', 'veryslow'], 'render', ac.signal);
+    const p = renderParaStorage(job, video, ['-f', 'lavfi', '-i', 'testsrc=duration=600:size=1280x720:rate=30', '-c:v', 'libx264', '-preset', 'veryslow'], { signal: ac.signal });
     setTimeout(() => ac.abort(new Error('teto de custo')), 300);
     await expect(p).rejects.toThrow('teto de custo');
     await new Promise((r) => setTimeout(r, 200));
@@ -134,7 +134,7 @@ describe.skipIf(!DB || !TEM_FFMPEG)('renderParaStorage', () => {
     const job = crypto.randomUUID();
     vi.stubEnv('R2_ENDPOINT', 'http://127.0.0.1:1'); // ninguém escutando
     try {
-      await expect(renderParaStorage(job, video, ARGS_OK, 'render')).rejects.toThrow();
+      await expect(renderParaStorage(job, video, ARGS_OK)).rejects.toThrow();
     } finally {
       vi.stubEnv('R2_ENDPOINT', `http://127.0.0.1:${(srv.address() as { port: number }).port}`);
     }

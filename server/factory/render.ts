@@ -1,7 +1,7 @@
 // ============================================================
-// server/factory/render.ts  (1)
+// server/factory/render.ts — fila de render: ffmpeg -> disco efêmero -> storage
+// `args` do job NÃO inclui o arquivo de saída (renderParaStorage acrescenta).
 // ============================================================
-import { spawn } from 'node:child_process';
 import { hostname } from 'node:os';
 import { pool } from './db.ts';
 import { killSwitchOn } from './settings.ts';
@@ -9,8 +9,9 @@ import { recordCost } from './cost.ts';
 import { assertVoiceMatches } from './voices.ts';
 import { assertDisk } from './disk.ts';
 import { assertBudget, BudgetExceeded } from './budget.ts';
-import { verifyManifest } from './manifest.ts';
+import { verifyManifest, writeManifest } from './manifest.ts';
 import { assertAssetsApproved } from './preflight.ts';
+import { renderParaStorage } from './render-r2.ts';
 
 const ESTIMATED_OUTPUT = 120 * 1024 * 1024; // ~2 Mbps * 8 min
 
@@ -22,14 +23,15 @@ export interface Job {
   args: string[];
   attempts: number;
   max_attempts: number;
+  seed: string;
 }
 
-export async function enqueue(job: { videoId: string; templateId: string; voiceProfileId: string; args: string[] }) {
+export async function enqueue(job: { videoId: string; templateId: string; voiceProfileId: string; args: string[]; seed?: number }) {
   const { rows } = await pool.query<{ id: string }>(
-    `INSERT INTO render_jobs (video_id, template_id, voice_profile_id, args)
-     VALUES ($1,$2,$3,$4::jsonb) RETURNING id`,
+    `INSERT INTO render_jobs (video_id, template_id, voice_profile_id, args, seed)
+     VALUES ($1,$2,$3,$4::jsonb,$5) RETURNING id`,
     // a coluna é jsonb: o driver converteria um array JS em array do Postgres, então vai como JSON
-    [job.videoId, job.templateId, job.voiceProfileId, JSON.stringify(job.args)],
+    [job.videoId, job.templateId, job.voiceProfileId, JSON.stringify(job.args), String(job.seed ?? 0)],
   );
   return rows[0].id;
 }
@@ -41,11 +43,11 @@ export async function claimJob(): Promise<Job | null> {
     `UPDATE render_jobs SET status = 'running', locked_at = now(), locked_by = $1, updated_at = now()
       WHERE id = (
         SELECT id FROM render_jobs
-         WHERE status = 'queued'
+         WHERE status = 'queued' AND (next_attempt_at IS NULL OR next_attempt_at <= now())
          ORDER BY created_at
          FOR UPDATE SKIP LOCKED
          LIMIT 1)
-      RETURNING id, video_id, template_id, voice_profile_id, args, attempts, max_attempts`,
+      RETURNING id, video_id, template_id, voice_profile_id, args, attempts, max_attempts, seed::text AS seed`,
     [WORKER],
   );
   return rows[0] ?? null;
@@ -60,34 +62,15 @@ export async function reapStale(minutes = 20) {
   );
 }
 
-export function runFfmpeg(job: Job, onProgress: (p: number) => void, signal?: AbortSignal): Promise<void> {
-  return new Promise((resolve, reject) => {
-    const proc = spawn('ffmpeg', ['-hide_banner', '-nostdin', '-progress', 'pipe:1', ...job.args], {
-      stdio: ['ignore', 'pipe', 'pipe'],
-    });
-    // cancelamento (ex.: teto de custo): mata o ffmpeg e falha com o motivo
-    const onAbort = () => {
-      proc.kill('SIGTERM');
-      reject(signal?.reason);
-    };
-    if (signal?.aborted) onAbort();
-    else signal?.addEventListener('abort', onAbort, { once: true });
-    let stderr = '';
-    proc.stderr.on('data', (b) => {
-      stderr = (stderr + b).slice(-4000);
-    });
-    proc.stdout.on('data', (b) => {
-      const m = /out_time_ms=(\d+)/.exec(b.toString());
-      const total = /DURATION_MS=(\d+)/.exec(stderr);
-      if (m && total) onProgress(Math.min(100, (Number(m[1]) / Number(total[1])) * 100));
-    });
-    proc.on('error', reject);
-    proc.on('close', (code) => {
-      signal?.removeEventListener('abort', onAbort);
-      if (code === 0) resolve();
-      else reject(new Error(`ffmpeg ${code}: ${stderr.slice(-600)}`));
-    });
-  });
+async function contexto(job: Job) {
+  const { rows } = await pool.query<{ channel_id: string; duration_sec: number | null; template_spec: unknown; voice_hash: string }>(
+    `SELECT v.channel_id, v.duration_sec, t.spec AS template_spec, vp.profile_hash AS voice_hash
+       FROM videos v JOIN templates t ON t.id = $2 JOIN voice_profiles vp ON vp.id = $3
+      WHERE v.id = $1`,
+    [job.video_id, job.template_id, job.voice_profile_id],
+  );
+  if (!rows[0]) throw new Error('job sem video, template ou voz');
+  return rows[0];
 }
 
 export async function processOne(): Promise<boolean> {
@@ -95,48 +78,71 @@ export async function processOne(): Promise<boolean> {
   const job = await claimJob();
   if (!job) return false;
 
-  const started = Date.now();
+  const ac = new AbortController();
   try {
+    const ctx = await contexto(job);
+    await assertVoiceMatches(ctx.channel_id, job.voice_profile_id);
     await assertBudget(job.video_id);
     await assertAssetsApproved(job.video_id);
     await assertDisk(ESTIMATED_OUTPUT);
-    if (job.attempts > 0) await verifyManifest(job.id, true);
-    await assertVoiceMatches((await pool.query<{ channel_id: string }>(`SELECT channel_id FROM videos WHERE id = $1`, [job.video_id])).rows[0].channel_id, job.voice_profile_id);
 
-    let last = 0;
-    let lastBudget = 0;
-    const abort = new AbortController();
-    await runFfmpeg(
-      job,
-      (p) => {
-        if (p - last >= 5) {
-          last = p;
-          void pool.query(`UPDATE render_jobs SET progress = $2, updated_at = now() WHERE id = $1`, [job.id, p]);
+    // o manifest nasce na primeira tentativa; nas seguintes confere que nada mudou
+    if (job.attempts > 0) await verifyManifest(job.id, true);
+    const { rows: assets } = await pool.query<{ role: string; content_hash: string }>(
+      `SELECT role, content_hash FROM assets WHERE video_id = $1 ORDER BY fetched_at`, [job.video_id]);
+    await writeManifest(job.id, {
+      videoId: job.video_id, templateId: job.template_id, templateSpec: ctx.template_spec,
+      voiceProfileId: job.voice_profile_id, voiceHash: ctx.voice_hash,
+      assets: assets.map((a) => ({ role: a.role, contentHash: a.content_hash })),
+      args: job.args, seed: Number(job.seed), cta: null,
+    });
+
+    let ultimo = 0;
+    let ultimoCusto = 0;
+    const saida = await renderParaStorage(job.id, job.video_id, job.args, {
+      totalMs: ctx.duration_sec ? ctx.duration_sec * 1000 : undefined,
+      signal: ac.signal,
+      onProgress: (p) => {
+        if (p - ultimo >= 5) {
+          ultimo = p;
+          void pool.query(`UPDATE render_jobs SET progress = $2, updated_at = now() WHERE id = $1`, [job.id, p]).catch(() => {});
         }
-        // a cada 10%: se o custo passou do teto, cancela o render
-        if (p - lastBudget >= 10) {
-          lastBudget = p;
+        // a cada 10%: se o custo passou do teto, cancela o render (o motivo vira o erro do job)
+        if (p - ultimoCusto >= 10) {
+          ultimoCusto = p;
           void assertBudget(job.video_id).catch((e: unknown) => {
-            if (e instanceof BudgetExceeded) abort.abort(e);
+            if (e instanceof BudgetExceeded) ac.abort(e);
           });
         }
       },
-      abort.signal,
-    );
+    });
 
-    await pool.query(`UPDATE render_jobs SET status = 'done', progress = 100, updated_at = now() WHERE id = $1`, [job.id]);
-    await recordCost(job.video_id, null, 'cpu_min', (Date.now() - started) / 60_000);
+    await pool.query(
+      `UPDATE render_jobs SET status = 'done', progress = 100, output_key = $2, updated_at = now(),
+              locked_at = NULL, locked_by = NULL WHERE id = $1`,
+      [job.id, saida.key],
+    );
+    // renderParaStorage já gravou videos.rendered_key; aqui o vídeo segue para a auditoria
+    await pool.query(`UPDATE videos SET state = 'auditoria' WHERE id = $1 AND state IN ('render','assets','roteiro','falhou')`, [job.video_id]);
+    await recordCost(job.video_id, ctx.channel_id, 'storage_gb_day', saida.bytes / 1024 ** 3);
     return true;
   } catch (e) {
+    const erro = e as Error;
     const attempts = job.attempts + 1;
     // estourou o teto de custo: cancela de vez, não volta para a fila
-    const canceled = e instanceof BudgetExceeded;
-    const final = canceled || attempts >= job.max_attempts;
+    const cancelado = erro instanceof BudgetExceeded;
+    const definitivo = cancelado || attempts >= job.max_attempts;
+    const status = cancelado ? 'canceled' : definitivo ? 'failed' : 'queued';
+
     await pool.query(
-      `UPDATE render_jobs SET status = $2, attempts = $3, last_error = $4, updated_at = now(),
-              locked_at = NULL, locked_by = NULL WHERE id = $1`,
-      [job.id, canceled ? 'canceled' : final ? 'failed' : 'queued', attempts, (e as Error).message.slice(0, 1000)],
+      `UPDATE render_jobs SET status = $2::text, attempts = $3::int, last_error = $4, updated_at = now(),
+              locked_at = NULL, locked_by = NULL,
+              next_attempt_at = CASE WHEN $2::text = 'queued' THEN now() + (power(2, $3::int) || ' min')::interval ELSE NULL END
+        WHERE id = $1`,
+      [job.id, status, attempts, String(erro?.message ?? erro).slice(0, 1000)],
     );
+    if (definitivo) await pool.query(`UPDATE videos SET state = 'falhou' WHERE id = $1 AND state = 'render'`, [job.video_id]);
+    console.error(`[render] job ${job.id} ${definitivo ? status : 'reagendado'}: ${erro?.message ?? erro}`);
     return true;
   }
 }

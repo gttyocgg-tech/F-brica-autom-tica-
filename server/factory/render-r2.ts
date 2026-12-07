@@ -15,15 +15,36 @@ export interface SaidaRender { key: string; bytes: number; sha256: string; url: 
 /** Saída menor que isto quase certamente é um arquivo quebrado. */
 const MIN_BYTES = 10_000;
 
-function runFfmpeg(args: string[], destino: string, signal?: AbortSignal): Promise<void> {
+export interface OpcoesRender {
+  /** Duração esperada do vídeo, em ms: com ela o progresso sai em 0-100. */
+  totalMs?: number;
+  onProgress?: (pct: number) => void;
+  /** Cancelamento (ex.: teto de custo): mata o ffmpeg e o render falha com o motivo (`signal.reason`). */
+  signal?: AbortSignal;
+}
+
+function runFfmpeg(args: string[], destino: string, o: OpcoesRender): Promise<void> {
+  const { signal } = o;
   return new Promise((resolve, reject) => {
-    const p = spawn('ffmpeg', ['-hide_banner', '-nostdin', '-y', ...args, destino], {
-      stdio: ['ignore', 'ignore', 'pipe'],
+    const p = spawn('ffmpeg', ['-hide_banner', '-nostdin', '-y', '-progress', 'pipe:1', ...args, destino], {
+      stdio: ['ignore', 'pipe', 'pipe'],
     });
     let err = '';
     p.stderr.on('data', (b) => { err = (err + b).slice(-4000); });
 
-    // cancelamento (ex.: teto de custo): mata o ffmpeg e falha com o motivo
+    // o ffmpeg chama de out_time_ms um valor em MICROssegundos; em ms é a divisão por 1000
+    let resto = '';
+    p.stdout.on('data', (b) => {
+      resto += b;
+      const linhas = resto.split('\n');
+      resto = linhas.pop() ?? '';
+      if (!o.totalMs || !o.onProgress) return;
+      for (const l of linhas) {
+        const m = /^out_time_(?:ms|us)=(\d+)/.exec(l);
+        if (m) o.onProgress(Math.min(100, (Number(m[1]) / 1000 / o.totalMs) * 100));
+      }
+    });
+
     const aoCancelar = () => {
       p.kill('SIGTERM');
       reject(signal?.reason ?? new Error('render cancelado'));
@@ -47,14 +68,14 @@ function runFfmpeg(args: string[], destino: string, signal?: AbortSignal): Promi
  * O arquivo sobe por streaming (memória constante), até 5 GiB.
  */
 export async function renderParaStorage(
-  jobId: string, videoId: string, args: string[], prefixo: string, signal?: AbortSignal,
+  jobId: string, videoId: string, args: string[], o: OpcoesRender = {}, prefixo = 'render',
 ): Promise<SaidaRender> {
   const tmp = mkdtempSync(join(tmpdir(), `r-${jobId.slice(0, 8)}-`));
   const local = join(tmp, 'saida.mp4');
   const inicio = Date.now();
 
   try {
-    await runFfmpeg(args, local, signal);
+    await runFfmpeg(args, local, o);
 
     const bytes = statSync(local).size;
     if (bytes < MIN_BYTES) throw new Error(`saida suspeita: ${bytes} bytes`);

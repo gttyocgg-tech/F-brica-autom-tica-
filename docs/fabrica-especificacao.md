@@ -174,4 +174,12 @@ Pontos de atenção: a política de `slots.ts` (3 horários fixos, máx. 2/dia, 
 
 - Projeto `dark`: serviço **Postgres** (template oficial, volume de 5 GB) ao lado do `office3d`.
 - `office3d` tem `DATABASE_URL = ${{Postgres.DATABASE_URL}}` (rede interna) e **pré-deploy** `node db/migrate.mjs`: a cada deploy as migrações pendentes rodam antes de o painel subir. Se uma falhar, o deploy não troca a versão em execução. Migração já aplicada e editada = divergência (sai com código 2, nada é aplicado).
-- O painel atual ainda não usa o banco: só o executor de migrações. Os workers (`factory:render`, `factory:outbox`) precisam de serviços próprios, com o mesmo `DATABASE_URL`, quando forem ligados.
+- Os workers (`factory:render`, `factory:outbox`) rodam como serviços próprios, com o mesmo `DATABASE_URL`.
+
+## API v1 ligada no painel
+
+- `server/v1-bridge.ts` atende `/api/v1/*` dentro do servidor do painel. Só ativa com `DATABASE_URL`; sem ela responde 503 `UNAVAILABLE` e o resto do painel segue normal. Os módulos da fábrica são carregados na primeira chamada.
+- Autenticação é por token (`Authorization: Bearer fab_...`) e o CORS é o de `CORS_ORIGIN`; por isso `/api/v1` não passa pela checagem de Origin do painel. `/api/fabrica` continua como está (o `compat.ts` NÃO está ligado).
+- Rotas: `GET /canais/:canal/videos`, `POST /canais/:canal/videos/:video/render|publicar`, `PATCH .../programacao`, `POST /videos/:video/render|aprovar|publicar`, `GET /saude`, `GET /eventos` (SSE, `?canal=`), `POST /tokens`, `DELETE /tokens/:id`, `POST /bootstrap`.
+- Primeiro admin: `POST /api/v1/bootstrap` com header `x-bootstrap-secret` (valor de `FABRICA_BOOTSTRAP_SECRET` nas variáveis do `office3d`) e corpo `{"label":"meu admin"}`. A resposta traz o token uma vez só. Depois disso o bootstrap responde 409.
+- O corpo das requisições é limitado a 1 MB. O render ainda enfileira `args: []` (falta o montador do comando ffmpeg).

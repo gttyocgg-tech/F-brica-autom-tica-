@@ -41,6 +41,7 @@ import {
 } from './core/security.ts';
 import { createStaticHandler } from './core/static.ts';
 import { handleFactory } from './factory/http.ts';
+import { handleV1 } from './v1-bridge.ts';
 import { FactoryStore } from './factory/store.ts';
 import { initSecrets } from './factory/secrets.ts';
 import { KeyVault } from './factory/vault.ts';
@@ -291,6 +292,11 @@ export async function startServer(opts: StartServerOptions): Promise<RunningServ
 
   async function handleApi(req: IncomingMessage, res: ServerResponse, pathname: string, search = ''): Promise<void> {
     res.setHeader('Cache-Control', 'no-store');
+    // API v1 (Postgres): autenticação própria por token e CORS próprio (CORS_ORIGIN), por isso vem antes da checagem de Origin do painel
+    if (pathname === '/api/v1' || pathname.startsWith('/api/v1/')) {
+      await handleV1(req, res, pathname, search);
+      return;
+    }
     const origin = headerValue(req.headers.origin);
     if (!isAllowedOrigin(origin, boundPort, { allowRemote, devMode, hostHeader: req.headers.host })) {
       sendError(res, 403, 'forbidden_origin');

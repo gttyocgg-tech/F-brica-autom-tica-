@@ -1,5 +1,5 @@
 // Migração 012 e o que veio junto: cascatas, flags booleanas, CORS, bootstrap do primeiro admin, aprovar.
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.hoisted(() => {
   process.env.DATABASE_URL = process.env.TEST_DATABASE_URL ?? 'postgres://x@127.0.0.1:1/x';
@@ -80,6 +80,10 @@ describe.skipIf(!DB)('banco', () => {
   });
 
   describe('bootstrap do primeiro admin', () => {
+    // v1-bridge.test.ts também mexe nos tokens admin: serializa pelo banco (travas por sessão)
+    let trava: import('pg').PoolClient | undefined;
+    beforeAll(async () => { trava = await pool.connect(); await trava.query('SELECT pg_advisory_lock(990011)'); });
+    afterAll(async () => { await trava?.query('SELECT pg_advisory_unlock(990011)'); trava?.release(); });
     beforeEach(async () => {
       await pool.query(`UPDATE api_tokens SET revoked_at = now() WHERE 'admin' = ANY(scopes) AND revoked_at IS NULL`);
       vi.stubEnv('FABRICA_BOOTSTRAP_SECRET', 'segredo-de-instalacao-123');

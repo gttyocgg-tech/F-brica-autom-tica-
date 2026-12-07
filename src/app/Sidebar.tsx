@@ -5,6 +5,8 @@ import { useOfficeStore, type DataMode } from '../state/store.ts';
 import { activityText, formatAgo, formatClock, shortSession } from './format.ts';
 import { activityMatches, groupAgents } from './grouping.ts';
 import { ReadyTab } from '../factory/ReadyTab.tsx';
+import { NewChannelDialog } from '../factory/NewChannelDialog.tsx';
+import { removeChannel, useChannels } from '../factory/channelStore.ts';
 import { channelColor } from '../factory/roles.ts';
 import { DEMO_VIDEOS } from '../factory/videos.ts';
 import { trapTabKey, useNow, useRestoreFocus, useStaleLive } from './hooks.ts';
@@ -29,6 +31,7 @@ interface SidebarProps {
 export function Sidebar({ mode, open, docked, onClose }: SidebarProps) {
   const t = useT();
   const [tab, setTab] = useState<Tab>('agents');
+  const [newChannel, setNewChannel] = useState(false);
   const panelRef = useRef<HTMLElement>(null);
   const stale = useStaleLive();
 
@@ -83,13 +86,14 @@ export function Sidebar({ mode, open, docked, onClose }: SidebarProps) {
         className={cx('min-h-0 flex-1 overflow-y-auto overscroll-contain', stale && 'opacity-60 saturate-50')}
       >
         {tab === 'agents' ? (
-          <AgentsTab mode={mode} onPicked={docked ? undefined : onClose} />
+          <AgentsTab mode={mode} onPicked={docked ? undefined : onClose} onNewChannel={() => setNewChannel(true)} />
         ) : tab === 'ready' ? (
           <ReadyTab />
         ) : (
           <ActivityTab mode={mode} onPicked={docked ? undefined : onClose} />
         )}
       </div>
+      {newChannel && <NewChannelDialog onClose={() => setNewChannel(false)} />}
     </aside>
   );
 
@@ -136,7 +140,7 @@ function TabButton({ id, current, onSelect, icon, label }: { id: Tab; current: T
 
 /* --------------------------------- Agents --------------------------------- */
 
-function AgentsTab({ mode, onPicked }: { mode: DataMode; onPicked?: () => void }) {
+function AgentsTab({ mode, onPicked, onNewChannel }: { mode: DataMode; onPicked?: () => void; onNewChannel: () => void }) {
   const t = useT();
   const agentsMap = useOfficeStore((s) => s.agents);
   const filters = useOfficeStore((s) => s.filters);
@@ -145,10 +149,19 @@ function AgentsTab({ mode, onPicked }: { mode: DataMode; onPicked?: () => void }
   const agents = useMemo(() => Object.values(agentsMap), [agentsMap]);
   const groups = useMemo(() => groupAgents(agents, filters), [agents, filters]);
 
-  if (agents.length === 0) return mode === 'demo' ? <DemoLoading /> : <LiveEmpty />;
+  const mine = <MyChannels onNewChannel={onNewChannel} />;
+  if (agents.length === 0) {
+    return (
+      <>
+        {mine}
+        {mode === 'demo' ? <DemoLoading /> : <LiveEmpty />}
+      </>
+    );
+  }
   if (groups.length === 0) {
     return (
       <div className="p-4 text-sm text-ink-300">
+        {mine}
         <p>{t('app.agents.noMatch')}</p>
         <button
           type="button"
@@ -163,6 +176,7 @@ function AgentsTab({ mode, onPicked }: { mode: DataMode; onPicked?: () => void }
 
   return (
     <div className="py-2">
+      {mine}
       {groups.map((g) => (
         <section key={g.project ?? '__none'} className="mb-2" aria-label={g.project ?? t('app.agents.unknownProject')}>
           <h3 className="px-2">
@@ -205,6 +219,51 @@ function AgentsTab({ mode, onPicked }: { mode: DataMode; onPicked?: () => void }
         </section>
       ))}
     </div>
+  );
+}
+
+function MyChannels({ onNewChannel }: { onNewChannel: () => void }) {
+  const channels = useChannels();
+  const fmt = { longo: 'vídeo longo', shorts: 'shorts', ambos: 'longo e shorts' } as const;
+  return (
+    <section className="mb-3 px-2" aria-label="Meus canais">
+      <button
+        type="button"
+        onClick={onNewChannel}
+        className="flex w-full items-center justify-center gap-1.5 rounded-md border border-dashed border-brand/60 px-3 py-2 text-sm font-medium text-brand hover:bg-brand/10"
+      >
+        <span aria-hidden="true">+</span> Canal
+      </button>
+      {channels.length > 0 && (
+        <ul className="mt-2 space-y-1">
+          {channels.map((c) => (
+            <li
+              key={c.id}
+              className="flex items-start gap-2 rounded-md border border-ink-800 bg-ink-850 px-3 py-2"
+              style={{ borderLeft: `3px solid ${c.color}` }}
+            >
+              <span className="min-w-0 flex-1">
+                <span className="block truncate text-sm font-semibold text-ink-100">{c.name}</span>
+                <span className="block truncate font-mono text-[10px] text-ink-400">
+                  {[c.niche, c.language, fmt[c.format]].filter(Boolean).join(' · ')}
+                </span>
+                <span className="block font-mono text-[10px] text-ink-400">0 entregues · casa deste canal vem com o servidor</span>
+              </span>
+              <button
+                type="button"
+                onClick={() => {
+                  if (window.confirm(`Remover o canal "${c.name}" deste aparelho?`)) removeChannel(c.id);
+                }}
+                className="shrink-0 rounded px-1.5 py-0.5 text-[11px] text-ink-400 hover:text-state-error"
+                aria-label={`Remover ${c.name}`}
+              >
+                remover
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
   );
 }
 

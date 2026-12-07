@@ -1,0 +1,128 @@
+import { useState } from 'react';
+import { cx } from '../app/ui.tsx';
+import { addChannel, LANGUAGES, type ChannelFormat, type ChannelOrigin } from './channelStore.ts';
+
+const field = 'w-full rounded-md border border-ink-700 bg-ink-850 px-2.5 py-2 text-sm text-ink-100 placeholder:text-ink-500 focus:border-brand focus:outline-none';
+const lab = 'mb-1 block font-mono text-[10px] tracking-wide text-ink-400 uppercase';
+
+export function NewChannelDialog({ onClose }: { onClose: () => void }) {
+  const [origin, setOrigin] = useState<ChannelOrigin | null>(null);
+  const [name, setName] = useState('');
+  const [niche, setNiche] = useState('');
+  const [language, setLanguage] = useState<string>(LANGUAGES[0]);
+  const [format, setFormat] = useState<ChannelFormat>('longo');
+  const [ref, setRef] = useState('');
+  const [thumbs, setThumbs] = useState('');
+  const [idea, setIdea] = useState('');
+  const [error, setError] = useState('');
+
+  const save = () => {
+    if (!origin) return;
+    if (!name.trim()) return setError('Escreva o nome do canal.');
+    const ch = addChannel({
+      name,
+      origin,
+      niche: niche.trim(),
+      language,
+      format,
+      referenceChannels: ref.trim(),
+      referenceThumbs: thumbs.trim(),
+      editingIdea: idea.trim(),
+    });
+    if (!ch) return setError('Já existe um canal com esse nome.');
+    onClose();
+  };
+
+  return (
+    <div className="absolute inset-0 z-[70] flex items-end justify-center bg-ink-950/80 sm:items-center" role="dialog" aria-modal="true" aria-label="Novo canal">
+      <div className="max-h-[92%] w-full max-w-md overflow-y-auto rounded-t-xl border border-ink-700 bg-ink-900 p-4 shadow-2xl sm:rounded-xl">
+        <div className="mb-3 flex items-center justify-between">
+          <h2 className="font-mono text-xs tracking-wide text-brand">&gt; novo canal</h2>
+          <button type="button" onClick={onClose} className="rounded px-2 py-1 text-sm text-ink-300 hover:text-ink-100" aria-label="Fechar">
+            ✕
+          </button>
+        </div>
+
+        {!origin ? (
+          <div className="grid gap-2">
+            <Choice title="Criar um canal do zero" text="Você define o nicho, o idioma e o estilo. Os agentes montam a produção." onClick={() => setOrigin('novo')} />
+            <Choice title="Importar um canal que já existe" text="Informe o link do canal. A conexão com o YouTube vem numa etapa futura." onClick={() => setOrigin('importado')} />
+          </div>
+        ) : (
+          <form
+            className="grid gap-3"
+            onSubmit={(e) => {
+              e.preventDefault();
+              save();
+            }}
+          >
+            <p className="text-xs text-ink-300">{origin === 'novo' ? 'Criar um canal do zero' : 'Importar um canal que já existe'}</p>
+            <label>
+              <span className={lab}>Nome do canal *</span>
+              <input className={field} value={name} onChange={(e) => setName(e.target.value)} placeholder="Ex.: Canal de Carros" maxLength={60} autoFocus />
+            </label>
+            <label>
+              <span className={lab}>Nicho</span>
+              <input className={field} value={niche} onChange={(e) => setNiche(e.target.value)} placeholder="Ex.: carros raros, guerra, finanças" />
+            </label>
+            <div className="grid grid-cols-2 gap-2">
+              <label>
+                <span className={lab}>Idioma</span>
+                <select className={field} value={language} onChange={(e) => setLanguage(e.target.value)}>
+                  {LANGUAGES.map((l) => (
+                    <option key={l}>{l}</option>
+                  ))}
+                </select>
+              </label>
+              <label>
+                <span className={lab}>Formato</span>
+                <select className={field} value={format} onChange={(e) => setFormat(e.target.value as ChannelFormat)}>
+                  <option value="longo">Vídeo longo</option>
+                  <option value="shorts">Shorts</option>
+                  <option value="ambos">Os dois</option>
+                </select>
+              </label>
+            </div>
+            <label>
+              <span className={lab}>{origin === 'importado' ? 'Link do canal' : 'Canais de referência (um por linha)'}</span>
+              <textarea className={cx(field, 'min-h-16')} value={ref} onChange={(e) => setRef(e.target.value)} placeholder="https://youtube.com/@..." />
+            </label>
+            <label>
+              <span className={lab}>Thumbnails de referência (links, um por linha)</span>
+              <textarea className={cx(field, 'min-h-14')} value={thumbs} onChange={(e) => setThumbs(e.target.value)} placeholder="Link da pasta do Drive ou da imagem" />
+            </label>
+            <label>
+              <span className={lab}>Ideia de edição</span>
+              <textarea className={cx(field, 'min-h-16')} value={idea} onChange={(e) => setIdea(e.target.value)} placeholder="Ritmo, estilo de corte, cores, tipo de narração..." />
+            </label>
+            <p className="text-[11px] leading-snug text-ink-400">
+              A capa, o banner e a descrição do canal você mesmo cria: o Designer só deixa as imagens salvas na pasta para você baixar.
+            </p>
+            {error && (
+              <p role="alert" className="text-xs text-state-error">
+                {error}
+              </p>
+            )}
+            <div className="flex gap-2">
+              <button type="button" onClick={() => setOrigin(null)} className="rounded-md border border-ink-700 px-3 py-2 text-sm text-ink-300 hover:text-ink-100">
+                Voltar
+              </button>
+              <button type="submit" className="flex-1 rounded-md border border-brand/60 bg-brand/10 px-3 py-2 text-sm font-medium text-brand hover:bg-brand/20">
+                Criar canal
+              </button>
+            </div>
+          </form>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function Choice({ title, text, onClick }: { title: string; text: string; onClick: () => void }) {
+  return (
+    <button type="button" onClick={onClick} className="rounded-lg border border-ink-700 bg-ink-850 px-3 py-3 text-left hover:border-brand/60">
+      <span className="block text-sm font-semibold text-ink-100">{title}</span>
+      <span className="mt-0.5 block text-xs text-ink-300">{text}</span>
+    </button>
+  );
+}

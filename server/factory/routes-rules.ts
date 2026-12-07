@@ -9,6 +9,7 @@ import { publicarCompleto, publicarDoStorage } from './publish-tx.ts';
 import { emitir } from './routes-events.ts';
 import { narrarVideo, NarracaoError } from './narracao.ts';
 import { ilustrarVideo, ImagensError } from './imagens.ts';
+import { iniciarProducao, statusProducao } from './producao.ts';
 
 interface Ctx { body: Record<string, unknown> }
 
@@ -97,5 +98,45 @@ export async function ilustrar(video: string, auth?: Auth) {
       if ((e as Error).name === 'BudgetExceeded') throw new RuleError('QUOTA', (e as Error).message);
       throw e;
     }
+  });
+}
+
+/** POST /api/v1/videos/:video/produzir — narração + imagens + render em segundo plano. Responde na hora. */
+export async function produzir(video: string, auth?: Auth) {
+  return guard(async () => {
+    const { rows } = await pool.query<{ channel_id: string }>(`SELECT channel_id FROM videos WHERE id = $1`, [video]);
+    if (!rows[0]) throw new RuleError('NOT_FOUND', 'video inexistente');
+    if (auth && !channelScope(auth, rows[0].channel_id)) throw new RuleError('FORBIDDEN', 'token de outro canal');
+    const { producao } = await iniciarProducao(video);
+    return accepted(`/api/v1/producoes/${producao.id}`, 5);
+  });
+}
+
+/** GET /api/v1/producoes/:id */
+export async function verProducao(id: string, auth?: Auth) {
+  return guard(async () => {
+    if (!/^[0-9a-f-]{36}$/i.test(id)) throw new RuleError('NOT_FOUND', 'producao inexistente');
+    const p = await statusProducao(id);
+    if (!p) throw new RuleError('NOT_FOUND', 'producao inexistente');
+    const { rows } = await pool.query<{ channel_id: string }>(`SELECT channel_id FROM videos WHERE id = $1`, [p.video_id]);
+    if (auth && rows[0] && !channelScope(auth, rows[0].channel_id)) throw new RuleError('FORBIDDEN', 'token de outro canal');
+    return ok({
+      id: p.id, videoId: p.video_id, status: p.status, passo: p.step, erro: p.error, jobId: p.job_id,
+      jobUrl: p.job_id ? `/api/v1/jobs/${p.job_id}` : null, atualizadoEm: p.updated_at,
+    });
+  });
+}
+
+/** GET /api/v1/jobs/:id — andamento do render. */
+export async function verJob(id: string, auth?: Auth) {
+  return guard(async () => {
+    if (!/^[0-9a-f-]{36}$/i.test(id)) throw new RuleError('NOT_FOUND', 'job inexistente');
+    const { rows } = await pool.query<{ id: string; video_id: string; status: string; progress: string; attempts: number; max_attempts: number; last_error: string | null; output_key: string | null; channel_id: string }>(
+      `SELECT j.id, j.video_id, j.status, j.progress, j.attempts, j.max_attempts, j.last_error, j.output_key, v.channel_id
+         FROM render_jobs j JOIN videos v ON v.id = j.video_id WHERE j.id = $1`, [id]);
+    const j = rows[0];
+    if (!j) throw new RuleError('NOT_FOUND', 'job inexistente');
+    if (auth && !channelScope(auth, j.channel_id)) throw new RuleError('FORBIDDEN', 'token de outro canal');
+    return ok({ id: j.id, videoId: j.video_id, status: j.status, progresso: Number(j.progress), tentativas: j.attempts, maxTentativas: j.max_attempts, erro: j.last_error, pronto: j.status === 'done' });
   });
 }

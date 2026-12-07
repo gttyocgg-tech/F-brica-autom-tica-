@@ -205,3 +205,12 @@ Pontos de atenção: a política de `slots.ts` (3 horários fixos, máx. 2/dia, 
 - O prompt de cada cena é o estilo + o trecho do roteiro (até 400 caracteres) + proibições (sem texto, sem marca d'água, sem rosto de pessoa real). Ainda não há um passo que escreva prompts visuais melhores a partir do roteiro.
 - Cada imagem é guardada pelo hash (modelo + prompt): repetir não gasta de novo; se a chamada falhar no meio, o que já saiu fica e a próxima tentativa continua dali. Imagens de cenas que saíram do roteiro são removidas. Custo: `imagem`, ~4 centavos por imagem (migração `013_custo_imagem`).
 - Não foi testado contra o Gemini real (a chave disponível na sessão não tem a API ligada); o formato da resposta foi coberto por teste com resposta simulada.
+
+## Produzir vídeo
+
+- `POST /api/v1/videos/:video/produzir` (escopo `write`): narração -> imagens -> render, em segundo plano. Responde `202` na hora com `Location: /api/v1/producoes/:id`.
+- `GET /api/v1/producoes/:id` mostra `status` (`running`/`done`/`failed`), o `passo` (`narracao`/`imagens`/`render`/`fim`), o erro e, ao terminar, o `jobId`. `GET /api/v1/jobs/:id` mostra o andamento do render (progresso, tentativas, erro). Eventos no SSE: `producao.iniciada`, `producao.concluida`, `producao.falhou`.
+- Antes de gastar qualquer coisa confere: vídeo existe, está em `roteiro`/`assets`/`render`, tem roteiro, template e voz.
+- Uma produção ativa por vídeo: clicar de novo devolve a que está rodando. Produção parada há mais de 30 minutos (ex.: servidor reiniciou) é marcada como interrompida e a próxima chamada recomeça; como cada passo é idempotente, o que já foi gerado não é pago de novo.
+- "Pronto" aqui = render enfileirado (o vídeo vai para `render`). Se já houver job na fila para o vídeo, é reaproveitado. Depois do render, o vídeo segue para `auditoria` sozinho.
+- Roda dentro do servidor do painel (instância única). Migração `014_producoes`.

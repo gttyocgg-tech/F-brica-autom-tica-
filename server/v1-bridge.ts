@@ -37,6 +37,9 @@ function carregar() {
       { metodo: 'POST', padrao: '/api/v1/videos/:video/render', escopo: 'write', classe: 'render', handler: (p, c, a) => rr.render(p.video, c, a) },
       { metodo: 'POST', padrao: '/api/v1/videos/:video/narrar', escopo: 'write', classe: 'render', handler: (p, _c, a) => rr.narrar(p.video, a) },
       { metodo: 'POST', padrao: '/api/v1/videos/:video/imagens', escopo: 'write', classe: 'render', handler: (p, _c, a) => rr.ilustrar(p.video, a) },
+      { metodo: 'POST', padrao: '/api/v1/videos/:video/produzir', escopo: 'write', classe: 'render', handler: (p, _c, a) => rr.produzir(p.video, a) },
+      { metodo: 'GET', padrao: '/api/v1/producoes/:id', escopo: 'read', classe: 'leitura', handler: (p, _c, a) => rr.verProducao(p.id, a) },
+      { metodo: 'GET', padrao: '/api/v1/jobs/:id', escopo: 'read', classe: 'leitura', handler: (p, _c, a) => rr.verJob(p.id, a) },
       { metodo: 'POST', padrao: '/api/v1/videos/:video/aprovar', escopo: 'write', classe: 'render', handler: (p, _c, a) => rr.aprovar(p.video, a) },
       { metodo: 'POST', padrao: '/api/v1/videos/:video/publicar', escopo: 'publish', classe: 'publicacao', handler: (p, c, a) => rr.publicar(p.video, c, a) },
       { metodo: 'GET', padrao: '/api/v1/saude', escopo: 'read', classe: 'leitura', handler: async () => {

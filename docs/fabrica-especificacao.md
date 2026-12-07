@@ -127,3 +127,12 @@ Pontos de atenção: a política de `slots.ts` (3 horários fixos, máx. 2/dia, 
 - `worker.ts`: processo de fundo, separado do painel (`node server/factory/worker.ts`). Roda o render, o `drenar` do outbox, a manutenção (render travado, varredura de armazenamento a cada 6 h com kill switch desligado, backup diário) e a coleta de retenção. Encerra limpo em SIGTERM/SIGINT e imprime a cada minuto os eventos pendentes e mortos.
 - `outbox.drenar`: o lote é tudo-ou-nada. Se um evento falha, o lote inteiro volta e só as linhas daquele lote ganham tentativa; depois de 8 viram "mortas". `reabilitarMortos()` devolve ao lote depois de corrigir a causa. Dois drenadores ao mesmo tempo não repetem evento (`SKIP LOCKED`).
 - `upload.ts` reexporta `fileHash` e `AlreadyUploaded`. Um mesmo arquivo (mesmo hash) é um único envio, mesmo que apareça em outro vídeo.
+
+## Processos separados, saúde e ambiente de desenvolvimento (inativo até ligar o Postgres)
+
+- **Um processo por papel**: `worker-render.ts` (render, render travado, varredura de armazenamento quando há mais de 25 GB livres) e `worker-outbox.ts` (drena o outbox, backup diário, limpeza de baldes, alerta de eventos mortos). O `build:server` agora também gera `dist-server/factory/worker-render.mjs`, `worker-outbox.mjs` e `dist-server/healthcheck.mjs`. O `worker.ts` antigo ficou como marcador vazio e pode ser apagado.
+- **Batimentos** (`heartbeat.ts`, tabela `worker_heartbeats`, migração `009`): cada worker bate a cada 20 s. `saudeWorkers()` exige pelo menos um render e um outbox vivos (limite `worker_stale_sec`, padrão 120 s). `server/healthcheck.ts <papel>` é o HEALTHCHECK do contêiner.
+- **`health()` / `live()`** (`health.ts`): `health` devolve 200 ou 503 com banco, workers, disco e outbox; `live` só confirma que o processo responde.
+- **Outbox por savepoint**: cada evento tem o seu savepoint. Um evento com problema não trava a fila: ele ganha uma tentativa e os vizinhos publicam. `drenar()` devolve `{ publicados, falhos }`.
+- **Dev com Docker**: `npm run docker:dev` sobe Postgres, MinIO, migrações, web e os dois workers (`docker-compose.dev.yml` + `Dockerfile.factory`). Copia `.env.dev.example` para `.env.dev` se faltar. As migrações rodam uma vez cada (`scripts/docker-migrar.sh`). `npm run docker:dev:down` apaga os volumes.
+- O `Dockerfile` da raiz continua sendo o do painel no Railway; o `Dockerfile.factory` é separado de propósito (usa usuário sem privilégios, que não conseguiria escrever num volume do Railway montado como root).

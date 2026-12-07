@@ -38,37 +38,41 @@ async function semear(kind: string, payload: Record<string, unknown>) {
   return rows[0].id;
 }
 
-describe.skipIf(!DB)('drenar', () => {
+describe.skipIf(!DB)('drenar (savepoint por linha)', () => {
   it('publica lote limpo', async () => {
     await semear('a', {});
     await semear('b', {});
-    expect(await drenar()).toBe(2);
+    expect(await drenar()).toEqual({ publicados: 2, falhos: 0 });
     const { rows } = await pool.query(`SELECT 1 FROM api_events`);
     expect(rows).toHaveLength(2);
     expect((await pendentes()).pendentes).toBe(0);
   });
 
-  it('lote com falha volta inteiro e incrementa tentativas só do lote', async () => {
+  it('evento podre não trava os vizinhos: eles publicam e só ele ganha tentativa', async () => {
     const bom = await semear('a', {});
     const ruim = await semear('b', { boom: 'sim' });
+    const bom2 = await semear('c', {});
 
-    await expect(drenar()).rejects.toThrow('falha injetada');
+    expect(await drenar()).toEqual({ publicados: 2, falhos: 1 });
 
-    const { rows: ev } = await pool.query(`SELECT 1 FROM api_events`);
-    expect(ev).toHaveLength(0);
+    const { rows: ev } = await pool.query<{ kind: string }>(`SELECT kind FROM api_events ORDER BY kind`);
+    expect(ev.map((e) => e.kind)).toEqual(['a', 'c']);
 
-    const { rows } = await pool.query<{ id: string; attempts: number; published_at: Date | null }>(
-      `SELECT id, attempts, published_at FROM outbox ORDER BY id`,
+    const { rows } = await pool.query<{ id: string; attempts: number; published_at: Date | null; last_error: string | null }>(
+      `SELECT id, attempts, published_at, last_error FROM outbox ORDER BY id`,
     );
-    expect(rows.every((r) => r.published_at === null)).toBe(true);
-    expect(rows.find((r) => r.id === bom)?.attempts).toBe(1);
-    expect(rows.find((r) => r.id === ruim)?.attempts).toBe(1);
+    const por = (id: string) => rows.find((r) => r.id === id)!;
+    expect(por(bom).published_at).not.toBeNull();
+    expect(por(bom2).published_at).not.toBeNull();
+    expect(por(ruim).published_at).toBeNull();
+    expect(por(ruim).attempts).toBe(1);
+    expect(por(ruim).last_error).toContain('falha injetada');
   });
 
   it('não incrementa tentativa de linha fora do lote', async () => {
     await semear('a', { boom: 'sim' });
     const fora = await semear('b', {});
-    await expect(drenar(1)).rejects.toThrow(); // o lote de 1 pega só o primeiro, que falha
+    expect(await drenar(1)).toEqual({ publicados: 0, falhos: 1 }); // o lote de 1 pega só o primeiro
 
     const { rows } = await pool.query<{ attempts: number }>(`SELECT attempts FROM outbox WHERE id = $1`, [fora]);
     expect(rows[0].attempts).toBe(0);
@@ -76,21 +80,20 @@ describe.skipIf(!DB)('drenar', () => {
 
   it('após 8 tentativas a linha vira morta e sai do lote', async () => {
     await semear('x', { boom: 'sim' });
-    for (let i = 0; i < 8; i++) await drenar().catch(() => {});
+    for (let i = 0; i < 8; i++) await drenar();
 
     const { pendentes: n, mortos } = await pendentes();
     expect(mortos).toBe(1);
     expect(n).toBe(1);
-
-    await expect(drenar()).resolves.toBe(0);
+    expect(await drenar()).toEqual({ publicados: 0, falhos: 0 });
   });
 
   it('reabilitarMortos devolve a linha ao lote', async () => {
     await semear('x', { boom: 'sim' });
-    for (let i = 0; i < 8; i++) await drenar().catch(() => {});
+    for (let i = 0; i < 8; i++) await drenar();
 
     expect(await reabilitarMortos()).toBe(1);
-    await expect(drenar()).rejects.toThrow();
+    expect(await drenar()).toEqual({ publicados: 0, falhos: 1 });
     const { rows } = await pool.query<{ attempts: number }>(`SELECT attempts FROM outbox`);
     expect(rows[0].attempts).toBe(1);
   });
@@ -99,10 +102,8 @@ describe.skipIf(!DB)('drenar', () => {
     for (let i = 0; i < 20; i++) await semear('a', { i });
     const [a, b] = await Promise.all([drenar(10), drenar(10)]);
 
-    expect(a + b).toBe(20);
-    const { rows } = await pool.query<{ n: string }>(
-      `SELECT count(*) AS n FROM api_events WHERE kind = 'a'`,
-    );
+    expect(a.publicados + b.publicados).toBe(20);
+    const { rows } = await pool.query<{ n: string }>(`SELECT count(*) AS n FROM api_events WHERE kind = 'a'`);
     expect(Number(rows[0].n)).toBe(20);
   });
 });

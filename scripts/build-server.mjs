@@ -27,9 +27,25 @@ export function serverBuildOptions(overrides = {}) {
   };
 }
 
+/** Processos de fundo da fábrica (worker de render, de outbox e healthcheck). Rodam com `node dist-server/...`. */
+export function factoryBuildOptions() {
+  return serverBuildOptions({
+    entryPoints: {
+      'factory/worker-render': path.join(ROOT, 'server', 'factory', 'worker-render.ts'),
+      'factory/worker-outbox': path.join(ROOT, 'server', 'factory', 'worker-outbox.ts'),
+      healthcheck: path.join(ROOT, 'server', 'healthcheck.ts'),
+    },
+    outfile: undefined,
+    outdir: path.join(ROOT, 'dist-server'),
+    outExtension: { '.js': '.mjs' },
+    banner: { js: '// Fábrica: processo de fundo. Gerado por scripts/build-server.mjs — não editar.' },
+  });
+}
+
 async function main() {
   const started = Date.now();
   await esbuild.build(serverBuildOptions());
+  await esbuild.build(factoryBuildOptions());
   const rel = path.relative(ROOT, SERVER_OUTFILE).replace(/\\/g, '/');
   console.log(`Built ${rel} in ${Date.now() - started} ms`);
 }

@@ -1,0 +1,90 @@
+# ============================================================
+# docker-compose.dev.yml
+# ============================================================
+name: fabrica-dev
+
+x-comum: &comum
+  build:
+    context: .
+    dockerfile: Dockerfile.factory
+    target: base
+  env_file: [.env.dev]
+  depends_on:
+    migrar:
+      condition: service_completed_successfully
+    minio:
+      condition: service_healthy
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: fabrica
+      POSTGRES_USER: fabrica
+      POSTGRES_PASSWORD: dev
+    ports: ["5432:5432"]
+    volumes: ["pg:/var/lib/postgresql/data"]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U fabrica -d fabrica"]
+      interval: 3s
+      retries: 20
+
+  minio:
+    image: minio/minio:latest
+    command: server /data --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: dev
+      MINIO_ROOT_PASSWORD: devdevdev
+    ports: ["9000:9000", "9001:9001"]
+    volumes: ["minio:/data"]
+    healthcheck:
+      test: ["CMD", "mc", "ready", "local"]
+      interval: 3s
+      retries: 20
+
+  migrar:
+    image: postgres:16-alpine
+    depends_on:
+      postgres:
+        condition: service_healthy
+    env_file: [.env.dev]
+    volumes: ["./db/migrations:/mig:ro", "./scripts/docker-migrar.sh:/migrar.sh:ro"]
+    # cada migração roda uma vez (registrada em schema_migrations, como no scripts/migrate.mjs),
+    # então um novo `docker compose up` não tenta recriar tabelas
+    entrypoint: ["sh", "/migrar.sh"]
+
+  web:
+    <<: *comum
+    build:
+      context: .
+      dockerfile: Dockerfile.factory
+      target: web
+    ports: ["4317:4317"]
+    environment:
+      PORT: "4317"
+      AGENT_OFFICE_ALLOW_REMOTE: "1"
+
+  worker-render:
+    <<: *comum
+    build:
+      context: .
+      dockerfile: Dockerfile.factory
+      target: worker-render
+    volumes: ["dados:/data"]
+    environment:
+      RENDER_MOUNT: /data
+
+  worker-outbox:
+    <<: *comum
+    build:
+      context: .
+      dockerfile: Dockerfile.factory
+      target: worker-outbox
+    volumes: ["dados:/data"]
+    environment:
+      BACKUP_DIR: /data/backups
+
+volumes:
+  pg:
+  minio:
+  dados:

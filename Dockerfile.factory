@@ -1,0 +1,61 @@
+# ============================================================
+# Dockerfile.factory — alvos separados por papel (web, worker-render, worker-outbox)
+# O Dockerfile da raiz continua sendo o do painel no Railway. Este é usado pelo docker-compose.dev.yml.
+# ============================================================
+FROM node:22-slim AS base
+ENV NODE_ENV=production \
+    NPM_CONFIG_UPDATE_NOTIFIER=false \
+    PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1
+WORKDIR /app
+RUN apt-get update && apt-get install -y --no-install-recommends \
+      ca-certificates curl postgresql-client \
+    && rm -rf /var/lib/apt/lists/*
+
+# ---------- dependências ----------
+FROM base AS deps
+COPY package.json package-lock.json ./
+RUN npm ci --no-audit --no-fund
+
+# ---------- build ----------
+FROM deps AS build
+COPY . .
+RUN npm run build && npm prune --omit=dev
+
+# ---------- web ----------
+FROM base AS web
+COPY --from=build /app/node_modules ./node_modules
+COPY --from=build /app/dist ./dist
+COPY --from=build /app/dist-server ./dist-server
+COPY --from=build /app/package.json ./package.json
+RUN useradd -r -u 10001 -s /usr/sbin/nologin app && chown -R app:app /app
+USER app
+EXPOSE 4317
+HEALTHCHECK --interval=30s --timeout=5s --start-period=30s --retries=3 \
+  CMD curl -fsS "http://127.0.0.1:${PORT:-4317}/api/health" || exit 1
+CMD ["node", "dist-server/server.mjs"]
+
+# ---------- worker de render ----------
+FROM base AS worker-render
+RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg \
+    && rm -rf /var/lib/apt/lists/*
+COPY --from=build /app/node_modules ./node_modules
+COPY --from=build /app/dist-server ./dist-server
+COPY --from=build /app/package.json ./package.json
+RUN useradd -r -u 10002 -s /usr/sbin/nologin app && mkdir -p /data && chown -R app:app /app /data
+USER app
+VOLUME ["/data"]
+HEALTHCHECK --interval=30s --timeout=5s --start-period=40s --retries=3 \
+  CMD node dist-server/healthcheck.mjs render || exit 1
+CMD ["node", "dist-server/factory/worker-render.mjs"]
+
+# ---------- worker de outbox ----------
+FROM base AS worker-outbox
+COPY --from=build /app/node_modules ./node_modules
+COPY --from=build /app/dist-server ./dist-server
+COPY --from=build /app/package.json ./package.json
+RUN useradd -r -u 10003 -s /usr/sbin/nologin app && mkdir -p /data/backups && chown -R app:app /app /data
+USER app
+VOLUME ["/data"]
+HEALTHCHECK --interval=30s --timeout=5s --start-period=40s --retries=3 \
+  CMD node dist-server/healthcheck.mjs outbox || exit 1
+CMD ["node", "dist-server/factory/worker-outbox.mjs"]

@@ -14,12 +14,16 @@ export async function enfileirar(
   );
 }
 
-/** Drena para api_events. Roda fora de qualquer transação de negócio. Falha de um evento devolve o lote inteiro. */
 const MAX_ATTEMPTS = 8;
+const LOTE = 100;
 
-export async function drenar(lote = 100): Promise<number> {
+/**
+ * Cada evento tem seu próprio savepoint. Um payload podre não trava a fila:
+ * ele volta com attempts+1 enquanto os vizinhos seguem e são publicados.
+ */
+export async function drenar(lote = LOTE): Promise<{ publicados: number; falhos: number }> {
   const c = await pool.connect();
-  let ids: string[] = [];
+  let publicados = 0, falhos = 0;
 
   try {
     await c.query('BEGIN');
@@ -30,26 +34,32 @@ export async function drenar(lote = 100): Promise<number> {
         FOR UPDATE SKIP LOCKED`,
       [lote, MAX_ATTEMPTS],
     );
-    if (!rows.length) { await c.query('COMMIT'); return 0; }
-    ids = rows.map((r) => r.id);
 
     for (const r of rows) {
-      await c.query(
-        `INSERT INTO api_events (channel_id, kind, payload) VALUES ($1,$2,$3)`,
-        [r.channel_id, r.kind, JSON.stringify(r.payload)],
-      );
+      await c.query('SAVEPOINT evento');
+      try {
+        await c.query(
+          `INSERT INTO api_events (channel_id, kind, payload) VALUES ($1,$2,$3)`,
+          [r.channel_id, r.kind, JSON.stringify(r.payload)],
+        );
+        await c.query(`UPDATE outbox SET published_at = now() WHERE id = $1`, [r.id]);
+        await c.query('RELEASE SAVEPOINT evento');
+        publicados++;
+      } catch (e) {
+        await c.query('ROLLBACK TO SAVEPOINT evento');
+        await c.query('RELEASE SAVEPOINT evento');
+        await c.query(
+          `UPDATE outbox SET attempts = attempts + 1, last_error = $2 WHERE id = $1`,
+          [r.id, (e as Error).message.slice(0, 500)],
+        );
+        falhos++;
+      }
     }
-    await c.query(`UPDATE outbox SET published_at = now() WHERE id = ANY($1::bigint[])`, [ids]);
+
     await c.query('COMMIT');
-    return ids.length;
+    return { publicados, falhos };
   } catch (e) {
     await c.query('ROLLBACK').catch(() => {});
-    if (ids.length) {
-      await pool.query(
-        `UPDATE outbox SET attempts = attempts + 1, last_error = $2 WHERE id = ANY($1::bigint[])`,
-        [ids, (e as Error).message.slice(0, 500)],
-      ).catch(() => {});
-    }
     throw e;
   } finally {
     c.release();

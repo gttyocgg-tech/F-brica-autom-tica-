@@ -35,6 +35,7 @@ function carregar() {
       { metodo: 'PATCH', padrao: `${C}/:video/programacao`, escopo: 'publish', classe: 'publicacao', handler: (p, c, a) => v1.reprogramar(p.canal, p.video, c, a) },
       // regras de negócio (guard) sem o canal na URL: o canal do token é conferido dentro do handler
       { metodo: 'POST', padrao: '/api/v1/videos/:video/render', escopo: 'write', classe: 'render', handler: (p, c, a) => rr.render(p.video, c, a) },
+      { metodo: 'POST', padrao: '/api/v1/videos/:video/narrar', escopo: 'write', classe: 'render', handler: (p, _c, a) => rr.narrar(p.video, a) },
       { metodo: 'POST', padrao: '/api/v1/videos/:video/aprovar', escopo: 'write', classe: 'render', handler: (p, _c, a) => rr.aprovar(p.video, a) },
       { metodo: 'POST', padrao: '/api/v1/videos/:video/publicar', escopo: 'publish', classe: 'publicacao', handler: (p, c, a) => rr.publicar(p.video, c, a) },
       { metodo: 'GET', padrao: '/api/v1/saude', escopo: 'read', classe: 'leitura', handler: async () => {

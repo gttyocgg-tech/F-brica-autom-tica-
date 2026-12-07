@@ -190,3 +190,10 @@ Pontos de atenção: a política de `slots.ts` (3 horários fixos, máx. 2/dia, 
 - O job pode ser enfileirado com `args: []`: o worker monta o comando na hora (assets do vídeo + template), grava em `render_jobs.args` e usa o mesmo nas novas tentativas. Sem áudio de narração, ou sem como medir a duração (ffprobe, ou `videos.duration_sec`), o job falha com a mensagem do motivo.
 - As entradas vão como `storage:<chave>` e viram URL assinada só na hora de rodar; o manifest não depende de URL que expira.
 - Ainda não tem: legendas (falta o texto com tempo), CTA e aplicar `font` do template.
+
+## Narração
+
+- `POST /api/v1/videos/:video/narrar` (escopo `write`): pega o roteiro mais recente, divide em trechos de até 2.500 caracteres, sintetiza com a voz do canal (ElevenLabs; chave em `CLONE_API_KEY` no serviço que roda o painel), junta e guarda em `narracao/<video>/<hash>.mp3`. Cria o asset de áudio (licença `own`, origem `tts:elevenlabs`), registra o custo por caractere e roda o pré-voo.
+- Mesmo roteiro + mesma voz = mesmo arquivo: repetir responde 200 sem gastar de novo (201 quando gerou). Roteiro novo troca a narração (fica um só áudio de narração por vídeo).
+- Recusas: sem roteiro (422), sem perfil de voz (422), roteiro com menos de 20 ou mais de 60.000 caracteres, provedor diferente de ElevenLabs, teto de custo do vídeo (429), kill switch (503), provedor com erro (503).
+- A chamada é síncrona (um roteiro de 10 minutos leva alguns segundos por trecho). `rate` e `pitch` do perfil de voz ainda não são aplicados.

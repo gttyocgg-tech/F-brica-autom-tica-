@@ -64,6 +64,12 @@ Estado: **parte visual feita em modo demo (simulado)**. O servidor de agentes ai
 - Regras da programação: data e hora reais, estreia ao menos 70 min à frente e no máximo 90 dias, 30 min de folga entre vídeos do mesmo canal, sem erro grave do Auditor. O instante fica salvo em ISO com fuso (`publishAtIso`, `uploadAtIso`).
 - Pronto: módulo de envio `server/factory/ytUpload.ts` (upload resumível, privado + `publishAt`). Falta: o Publicador chamar esse módulo com o token do cofre e a hora certa.
 
+## Módulos do servidor da fábrica (adicionados, ainda desligados)
+- Em `server/factory/`: `render` (fila de render com ffmpeg), `upload` (envio resumível e idempotente), `thumbnails` (análise e variantes de capa), `audioTracks` (localizações e legendas), `templates`, `assets` (licenças e créditos), `compliance` (portão antes de postar), `voices` (voz fixa por canal), `series`, `duplicate` (simhash/dhash), `slots` (horários sem colisão), `quota` (cota do YouTube), `cost`, `settings` (kill switch), `backup` (pg_dump criptografado), `db`.
+- Banco: `db/migrations/001_factory.sql` (Postgres). **Nada disso roda ainda**: o servidor principal não importa esses módulos, e eles precisam de `DATABASE_URL`, do Postgres no Railway, de `ffmpeg` e `pg_dump` na imagem, e de `BACKUP_KEY` (e, se quiser cópia fora, `R2_*`).
+- Ajustes feitos ao adicionar: `upload.ts` usava `require` num módulo ESM (quebraria); `render.enqueue` enviava `args` como array do Postgres em coluna jsonb (agora vai como JSON); `backup.ts` escrevia depois de fechar o arquivo e não notava falha do `pg_dump` (agora apaga o backup ruim e dá erro); `thumbnails` dava contraste alto para imagem de um tom só (agora dá 1).
+- Atenção: a política de `slots.ts` (3 horários fixos, no máximo 2 por dia, 180 min de folga) é mais rígida que a do painel (30 min de folga). Alinhar quando o painel passar a falar com o servidor.
+
 ## Falta fazer
 1. Um painel por canal (link e token próprios).
 2. Ligar o painel ao servidor de pastas (hoje **+ Canal** e **Prontos** ainda são locais/demo), zip de download, cofre de chaves.

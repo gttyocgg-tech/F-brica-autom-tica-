@@ -1,0 +1,110 @@
+// ============================================================
+// server/factory/painel.ts — o que os botões do painel chamam (Postgres)
+//
+// Quem protege é o servidor do painel (senha de administrador, header x-agent-office-token).
+// Aqui dentro as ações usam as mesmas regras da API v1 com um acesso de administrador sem canal.
+// Toda resposta: { status, body }; erro = { erro: { code, detail } }.
+// ============================================================
+import { pool, tx } from './db.ts';
+import { setVoice } from './voices.ts';
+import { activeTemplate, publishTemplate, type TemplateSpec } from './templates.ts';
+import { produzir, aprovar, publicar } from './routes-rules.ts';
+import { auditar } from './gates.ts';
+import { runOriginality } from './originality.ts';
+import type { Auth, Reply } from './http-kit.ts';
+
+export interface Resp { status: number; body: unknown }
+const erro = (status: number, code: string, detail: string): Resp => ({ status, body: { erro: { code, detail } } });
+const ADMIN: Auth = { tokenId: 'painel', scopes: ['read', 'write', 'publish', 'admin'], channelId: null };
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+const ESPEC_PADRAO: TemplateSpec = {
+  font: { family: 'Inter', size: 64, y: 0.82, color: '#ffffff' },
+  zoom: { from: 1, to: 1.1, ease: 'linear' },
+  musicBed: null,
+  loudnessLufs: -16,
+};
+
+const dePrb = (r: Reply): Resp =>
+  r.status >= 400
+    ? erro(r.status, String((r.body as { code?: string })?.code ?? 'ERRO'), String((r.body as { detail?: string })?.detail ?? 'recusado'))
+    : { status: r.status, body: r.body ?? {} };
+
+export async function listar(): Promise<Resp> {
+  const { rows: canais } = await pool.query(
+    `SELECT c.id, c.name AS nome, (vp.id IS NOT NULL) AS voz_ok
+       FROM channels c LEFT JOIN voice_profiles vp ON vp.channel_id = c.id
+      WHERE c.active ORDER BY c.created_at`);
+  const { rows: videos } = await pool.query(
+    `SELECT v.id, v.channel_id AS "canalId", c.name AS canal, v.title AS titulo, v.state AS estado,
+            (SELECT to_jsonb(p) FROM (SELECT status, step AS passo, error AS erro, job_id AS "jobId"
+                FROM producoes WHERE video_id = v.id ORDER BY created_at DESC LIMIT 1) p) AS producao,
+            (SELECT to_jsonb(j) FROM (SELECT status, progress::float AS progresso, last_error AS erro
+                FROM render_jobs WHERE video_id = v.id ORDER BY created_at DESC LIMIT 1) j) AS render,
+            (SELECT passed FROM compliance_runs WHERE video_id = v.id ORDER BY created_at DESC LIMIT 1) AS auditoria_ok,
+            COALESCE((SELECT jsonb_agg(text) FROM audit_issues WHERE video_id = v.id AND resolved_at IS NULL), '[]') AS problemas
+       FROM videos v JOIN channels c ON c.id = v.channel_id
+      ORDER BY v.created_at DESC LIMIT 100`);
+  return { status: 200, body: { canais, videos } };
+}
+
+export async function criarCanal(b: Record<string, unknown>): Promise<Resp> {
+  const nome = typeof b.nome === 'string' ? b.nome.trim() : '';
+  const vozId = typeof b.vozId === 'string' ? b.vozId.trim() : '';
+  if (nome.length < 2 || nome.length > 60) return erro(422, 'INVALID', 'o nome do canal precisa ter de 2 a 60 letras');
+  if (!/^[A-Za-z0-9_-]{5,64}$/.test(vozId)) return erro(422, 'INVALID', 'o ID da voz (ElevenLabs) parece errado: só letras e números, de 5 a 64 caracteres');
+
+  const id = await tx(async (c) => {
+    const ja = await c.query<{ id: string }>(`SELECT id FROM channels WHERE lower(name) = lower($1) AND active LIMIT 1`, [nome]);
+    if (ja.rows[0]) return ja.rows[0].id;
+    return (await c.query<{ id: string }>(`INSERT INTO channels (name) VALUES ($1) RETURNING id`, [nome])).rows[0].id;
+  });
+  await setVoice(id, { provider: 'elevenlabs', voiceId: vozId, rate: 1, pitch: 0, breathMs: 220 });
+  return { status: 201, body: { id, nome } };
+}
+
+export async function criarVideo(b: Record<string, unknown>): Promise<Resp> {
+  const canalId = typeof b.canalId === 'string' ? b.canalId : '';
+  const titulo = typeof b.titulo === 'string' ? b.titulo.trim() : '';
+  const roteiro = typeof b.roteiro === 'string' ? b.roteiro.trim() : '';
+  const fonte = typeof b.fonte === 'string' && b.fonte.trim() ? b.fonte.trim() : null;
+  if (!UUID.test(canalId)) return erro(422, 'INVALID', 'escolha o canal');
+  if (titulo.length < 3 || titulo.length > 100) return erro(422, 'INVALID', 'o título precisa ter de 3 a 100 letras');
+  if (roteiro.length < 20 || roteiro.length > 60_000) return erro(422, 'INVALID', 'o roteiro precisa ter de 20 a 60.000 caracteres');
+  if (fonte && fonte.length > 200_000) return erro(422, 'INVALID', 'o texto-fonte é grande demais');
+
+  const { rows: vp } = await pool.query<{ id: string }>(`SELECT id FROM voice_profiles WHERE channel_id = $1`, [canalId]);
+  if (!vp[0]) return erro(422, 'INVALID', 'esse canal ainda não tem voz configurada');
+  const tpl = await activeTemplate('padrao').catch(() => publishTemplate('padrao', ESPEC_PADRAO));
+
+  const id = await tx(async (c) => {
+    const v = await c.query<{ id: string }>(
+      `INSERT INTO videos (channel_id, title, state, template_id, voice_profile_id, source_text)
+       VALUES ($1,$2,'roteiro',$3,$4,$5) RETURNING id`, [canalId, titulo, tpl.id, vp[0].id, fonte]);
+    await c.query(`INSERT INTO scripts (video_id, version, texto) VALUES ($1,1,$2)`, [v.rows[0].id, roteiro]);
+    return v.rows[0].id;
+  });
+  return { status: 201, body: { id } };
+}
+
+export type Acao = 'produzir' | 'auditar' | 'aprovar' | 'publicar';
+export const ACOES: Acao[] = ['produzir', 'auditar', 'aprovar', 'publicar'];
+
+export async function agir(videoId: string, acao: Acao): Promise<Resp> {
+  if (!UUID.test(videoId)) return erro(404, 'NOT_FOUND', 'video inexistente');
+  const { rows } = await pool.query(`SELECT 1 FROM videos WHERE id = $1`, [videoId]);
+  if (!rows[0]) return erro(404, 'NOT_FOUND', 'video inexistente');
+
+  if (acao === 'produzir') return dePrb(await produzir(videoId, ADMIN));
+  if (acao === 'aprovar') return dePrb(await aprovar(videoId, ADMIN));
+  if (acao === 'publicar') return dePrb(await publicar(videoId, { body: {} }, ADMIN));
+
+  // auditar: originalidade (só se o vídeo tem texto-fonte) + compliance
+  const { rows: st } = await pool.query<{ state: string; fonte: boolean }>(`SELECT state, source_text IS NOT NULL AS fonte FROM videos WHERE id = $1`, [videoId]);
+  if (!['auditoria', 'revisao'].includes(st[0].state)) return erro(409, 'CONFLICT', `só dá para auditar depois do render (o vídeo está em "${st[0].state}")`);
+  let originalidade: { passou: boolean } | { naoVerificada: string };
+  if (st[0].fonte) originalidade = { passou: (await runOriginality(videoId)).passed };
+  else originalidade = { naoVerificada: 'o vídeo não tem texto-fonte' };
+  const r = await auditar(videoId);
+  return { status: 200, body: { passou: r.passed, falhas: r.results.filter((x) => !x.ok).map((x) => ({ id: x.id, detalhe: x.detail ?? null })), originalidade } };
+}

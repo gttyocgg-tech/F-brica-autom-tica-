@@ -42,6 +42,7 @@ import {
 import { createStaticHandler } from './core/static.ts';
 import { handleFactory } from './factory/http.ts';
 import { handleV1 } from './v1-bridge.ts';
+import { handlePainel } from './painel-bridge.ts';
 import { FactoryStore } from './factory/store.ts';
 import { initSecrets } from './factory/secrets.ts';
 import { KeyVault } from './factory/vault.ts';
@@ -300,6 +301,13 @@ export async function startServer(opts: StartServerOptions): Promise<RunningServ
     const origin = headerValue(req.headers.origin);
     if (!isAllowedOrigin(origin, boundPort, { allowRemote, devMode, hostHeader: req.headers.host })) {
       sendError(res, 403, 'forbidden_origin');
+      return;
+    }
+    // botões de produção do painel (Postgres): só com a senha de administrador
+    if (pathname === '/api/painel' || pathname.startsWith('/api/painel/')) {
+      if (!isAdmin(req)) return sendError(res, 401, 'unauthorized');
+      if (!limiter.take()) return sendError(res, 429, 'rate_limited', { 'Retry-After': String(limiter.retryAfterSeconds()) });
+      await handlePainel(req, res, pathname);
       return;
     }
     if (pathname === '/api/health') {

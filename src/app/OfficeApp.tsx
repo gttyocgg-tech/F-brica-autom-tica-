@@ -11,6 +11,7 @@ import OfficeCanvas from '../office/OfficeCanvas.tsx';
 import { useOfficeStore, type DataMode } from '../state/store.ts';
 import { ChatPanel } from '../factory/ChatPanel.tsx';
 import { FoldersPanel } from '../factory/FoldersPanel.tsx';
+import { ProductionPanel } from '../factory/ProductionPanel.tsx';
 import { CameraControls } from './CameraControls.tsx';
 import { DetailPanel } from './DetailPanel.tsx';
 import { useFullscreen, useMediaQuery, useStaleLive } from './hooks.ts';
@@ -38,6 +39,7 @@ export default function OfficeApp({ mode }: { mode: DataMode }) {
   const [openMenu, setOpenMenu] = useState<OpenMenu>(null);
   const [offlineDismissed, setOfflineDismissed] = useState(false);
   const [foldersOpen, setFoldersOpen] = useState(false);
+  const [productionOpen, setProductionOpen] = useState(false);
   const [chatOpen, setChatOpen] = useState(false);
   const fullscreen = useFullscreen();
 
@@ -55,11 +57,12 @@ export default function OfficeApp({ mode }: { mode: DataMode }) {
 
   const onEscape = useCallback(() => {
     if (chatOpen) return setChatOpen(false);
+    if (productionOpen) return setProductionOpen(false);
     if (foldersOpen) return setFoldersOpen(false);
     if (openMenu) return setOpenMenu(null);
     if (!isDesktop && drawerOpen) return setDrawerOpen(false);
     closeDetail();
-  }, [chatOpen, foldersOpen, openMenu, isDesktop, drawerOpen, closeDetail]);
+  }, [chatOpen, foldersOpen, productionOpen, openMenu, isDesktop, drawerOpen, closeDetail]);
 
   useKeyboardShortcuts({ toggleSidebar, toggleFullscreen: fullscreen.toggle, onEscape });
 
@@ -125,6 +128,7 @@ export default function OfficeApp({ mode }: { mode: DataMode }) {
 
           <CameraControls
             onOpenFolders={() => setFoldersOpen(true)}
+            onOpenProduction={() => setProductionOpen(true)}
             onOpenChat={() => setChatOpen(true)}
             className={cx(
               'absolute right-3 bottom-3 z-10',
@@ -133,6 +137,7 @@ export default function OfficeApp({ mode }: { mode: DataMode }) {
             )}
           />
           {chatOpen && <ChatPanel mode={mode} onClose={() => setChatOpen(false)} />}
+          {productionOpen && <ProductionPanel mode={mode} onClose={() => setProductionOpen(false)} />}
           {foldersOpen && <FoldersPanel mode={mode} onClose={() => setFoldersOpen(false)} />}
         </main>
 

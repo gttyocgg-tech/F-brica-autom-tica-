@@ -4,7 +4,7 @@ import { IconChat, IconChevron, IconFolder, IconFollow, IconHome, IconMinus, Ico
 import { cx, IconButton } from './ui.tsx';
 
 /** Bottom-right camera cluster. Dispatches store camera commands consumed by the 3D scene. */
-export function CameraControls({ className, onOpenFolders, onOpenChat }: { className?: string; onOpenFolders?: () => void; onOpenChat?: () => void }) {
+export function CameraControls({ className, onOpenFolders, onOpenChat, onOpenProduction }: { className?: string; onOpenFolders?: () => void; onOpenChat?: () => void; onOpenProduction?: () => void }) {
   const t = useT();
   const camera = useOfficeStore((s) => s.camera);
   const selectedKey = useOfficeStore((s) => s.selectedKey);
@@ -50,6 +50,14 @@ export function CameraControls({ className, onOpenFolders, onOpenChat }: { class
         {onOpenChat && (
           <IconButton label="Conversar com os agentes" onClick={onOpenChat}>
             <IconChat />
+          </IconButton>
+        )}
+        {onOpenProduction && (
+          <IconButton label="Produção de vídeos" onClick={onOpenProduction}>
+            <svg viewBox="0 0 24 24" className="size-5" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <rect x="3" y="5" width="18" height="14" rx="2" />
+              <path d="M10 9.5v5l4.5-2.5z" />
+            </svg>
           </IconButton>
         )}
         {onOpenFolders && (

@@ -214,3 +214,12 @@ Pontos de atenção: a política de `slots.ts` (3 horários fixos, máx. 2/dia, 
 - Uma produção ativa por vídeo: clicar de novo devolve a que está rodando. Produção parada há mais de 30 minutos (ex.: servidor reiniciou) é marcada como interrompida e a próxima chamada recomeça; como cada passo é idempotente, o que já foi gerado não é pago de novo.
 - "Pronto" aqui = render enfileirado (o vídeo vai para `render`). Se já houver job na fila para o vídeo, é reaproveitado. Depois do render, o vídeo segue para `auditoria` sozinho.
 - Roda dentro do servidor do painel (instância única). Migração `014_producoes`.
+
+## Botões de produção no painel
+
+- Botão "Produção de vídeos" nos controles da câmera (ao lado das pastas). Abre `src/factory/ProductionPanel.tsx`.
+- Usa a **senha de administrador** do painel (a mesma de Configurações → Ferramentas), não a `fab_...`: o servidor do painel expõe `/api/painel/*` (`server/painel-bridge.ts`, `server/factory/painel.ts`) e chama as mesmas regras da API v1 por dentro. Sem `DATABASE_URL`: 503.
+- Rotas: `GET /api/painel/producao`, `POST /api/painel/canais` (`nome`, `vozId` do ElevenLabs; cria o canal e a voz, idempotente pelo nome), `POST /api/painel/videos` (`canalId`, `titulo`, `roteiro`, `fonte?`; usa o template `padrao`, criado na primeira vez), `POST /api/painel/videos/:id/(produzir|auditar|aprovar|publicar)`.
+- Botões por estado: roteiro/assets/render -> Produzir vídeo; auditoria -> Auditar; revisão -> Auditar de novo e Aprovar; aprovado -> Publicar no YouTube (pede confirmação). Atualiza sozinho (3 s com algo em andamento, 10 s parado).
+- Auditar roda originalidade (só se o vídeo tem texto-fonte) e compliance. Sem texto-fonte a originalidade não é conferida e **Aprovar fica recusado** ("originalidade nao aprovada"). A checagem de capa do compliance também reprova enquanto não houver capa medida (ainda não existe gerador de capa).
+- Publicar depende do YouTube estar ligado ao canal (projeto/OAuth); sem isso o servidor responde com o motivo.

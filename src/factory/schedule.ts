@@ -10,11 +10,18 @@ export const UPLOAD_LEAD_MIN = 60;
 /** Horário padrão de estreia. */
 export const DEFAULT_PREMIERE = '11:00';
 
+export type Visibility = 'publico' | 'privado';
+
 export interface Schedule {
   /** yyyy-mm-dd */
   date: string;
   /** hh:mm */
   time: string;
+  /** 'publico': envia 1 hora antes e programa a estreia no YouTube. 'privado': envia e deixa privado. */
+  visibility: Visibility;
+  /** Canal do YouTube que vai receber o vídeo. */
+  channelId?: string;
+  channelName?: string;
 }
 
 const KEY = 'fabrica:programacao:v1';
@@ -23,7 +30,7 @@ let data: Record<string, Schedule> = load();
 
 function valid(v: unknown): v is Schedule {
   const s = v as Partial<Schedule> | null;
-  return !!s && /^\d{4}-\d{2}-\d{2}$/.test(s.date ?? '') && /^\d{2}:\d{2}$/.test(s.time ?? '');
+  return !!s && /^\d{4}-\d{2}-\d{2}$/.test(s.date ?? '') && /^\d{2}:\d{2}$/.test(s.time ?? '') && (s.visibility === 'publico' || s.visibility === 'privado');
 }
 
 function load(): Record<string, Schedule> {
@@ -81,7 +88,7 @@ export function formatSchedule(s: Schedule): string {
 }
 
 /** Quando o Publicador envia o vídeo ao YouTube: 1 hora antes da estreia. */
-export function uploadAt(s: Schedule): { date: string; time: string } {
+export function uploadAt(s: Pick<Schedule, 'date' | 'time'>): { date: string; time: string } {
   const [y, mo, d] = s.date.split('-').map(Number);
   const [h, mi] = s.time.split(':').map(Number);
   const t = new Date(Date.UTC(y, mo - 1, d, h, mi) - UPLOAD_LEAD_MIN * 60_000);

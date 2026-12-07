@@ -45,7 +45,8 @@ Estado: **parte visual feita em modo demo (simulado)**. O servidor de agentes ai
 
 ## Painel: pastas, programação e Publicador (feito, demo)
 - Botão **Pastas** acima do zoom: lista as pastas por agente (só aparecem quando o agente começa; o Mordomo cria e nomeia). Filtros imagens/vídeos/roteiros/áudio e download (real só no modo ao vivo).
-- Aba **Prontos**: menu **⋮** em cada vídeo → **Programar** (data e horário da estreia, padrão 11:00). O Publicador envia **1 hora antes** (10:00) e usa a programação nativa do YouTube (`publishAt`: fica privado e vira público sozinho). Salvo só no aparelho por enquanto.
+- Aba **Prontos**: menu **⋮** em cada vídeo → **Programar** (data e horário da estreia, padrão 11:00). Escolhe o **canal do YouTube** (entre os salvos) e **Público** (estreia programada) ou **Privado** (só envia). No Público, o Publicador envia **1 hora antes** (10:00) e usa a programação nativa do YouTube (`publishAt`: fica privado e vira público sozinho). Salvo só no aparelho por enquanto.
+- Botão **Conversa** (acima de Pastas): fala com todos ou com um agente (ex.: "Publicador, programe uma semana"). Os agentes avisam no chat quando algo falha (ex.: API do YouTube). Respostas simuladas por enquanto; as mensagens ficam guardadas para o servidor ler.
 - Novo agente **Publicador** (título, descrição, capa, postagem). Por enquanto só prepara; privado até o usuário liberar.
 
 ## Falta fazer

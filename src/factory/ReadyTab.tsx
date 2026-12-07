@@ -1,7 +1,9 @@
 import { useMemo, useState } from 'react';
 import { cx } from '../app/ui.tsx';
 import { channelColor } from './roles.ts';
-import { clearSchedule, formatSchedule, setSchedule, uploadAt, useSchedules, DEFAULT_PREMIERE, type Schedule } from './schedule.ts';
+import { useChannels } from './channelStore.ts';
+import { DEMO_CHANNELS } from './roles.ts';
+import { clearSchedule, formatSchedule, setSchedule, uploadAt, useSchedules, DEFAULT_PREMIERE, type Schedule, type Visibility } from './schedule.ts';
 import { AUDIT_PASS, DEMO_VIDEOS, isApproved, type DemoVideo, type ReadyState } from './videos.ts';
 
 type Filter = 'todos' | ReadyState;
@@ -135,7 +137,7 @@ function VideoRow({ v, open, onToggle }: { v: DemoVideo; open: boolean; onToggle
             </span>
             <span className="text-ink-400">{sched ? 'Programado' : STATE_LABEL[v.state]}</span>
             <span className="text-ink-400">
-              {sched ? `Estreia no YouTube: ${formatSchedule(sched)}` : v.publishAt ? `Postagem: ${v.publishAt}` : 'Sem data'}
+              {sched ? `${sched.visibility === 'publico' ? 'Estreia' : 'Privado, envio'}: ${formatSchedule(sched)}${sched.channelName ? ` · ${sched.channelName}` : ''}` : v.publishAt ? `Postagem: ${v.publishAt}` : 'Sem data'}
             </span>
           </span>
         </span>
@@ -149,6 +151,10 @@ function VideoRow({ v, open, onToggle }: { v: DemoVideo; open: boolean; onToggle
 function ScheduleForm({ v, initial, onClose }: { v: DemoVideo; initial?: Schedule; onClose: () => void }) {
   const [date, setDate] = useState(initial?.date ?? '');
   const [time, setTime] = useState(initial?.time ?? DEFAULT_PREMIERE);
+  const [vis, setVis] = useState<Visibility>(initial?.visibility ?? 'publico');
+  const userChannels = useChannels();
+  const options = [...DEMO_CHANNELS.map((c) => ({ id: c.id, name: c.name })), ...userChannels.map((c) => ({ id: c.id, name: c.name }))];
+  const [channelId, setChannelId] = useState(initial?.channelId ?? options.find((o) => o.name === v.channel)?.id ?? '');
   const [error, setError] = useState('');
   const blocked = v.issues.some((i) => i.sev === 'grave');
   const input = 'w-full rounded-md border border-ink-700 bg-ink-850 px-2.5 py-2 text-sm text-ink-100 focus:border-brand focus:outline-none';
@@ -156,7 +162,8 @@ function ScheduleForm({ v, initial, onClose }: { v: DemoVideo; initial?: Schedul
   const save = () => {
     if (!date) return setError('Escolha a data.');
     if (!time) return setError('Escolha o horário.');
-    setSchedule(v.id, { date, time });
+    if (!channelId) return setError('Escolha o canal do YouTube.');
+    setSchedule(v.id, { date, time, visibility: vis, channelId, channelName: options.find((o) => o.id === channelId)?.name });
     onClose();
   };
   return (
@@ -169,6 +176,28 @@ function ScheduleForm({ v, initial, onClose }: { v: DemoVideo; initial?: Schedul
     >
       <p className="font-mono text-xs text-brand">&gt; programar postagem</p>
       {blocked && <p className="text-[11px] text-state-waiting">Este vídeo tem erro grave pendente do Auditor. Revise antes de postar.</p>}
+      <fieldset>
+        <legend className={lab}>Canal que vai receber o vídeo</legend>
+        <div className="flex flex-wrap gap-1.5">
+          {options.map((o) => (
+            <label key={o.id} className={cx('cursor-pointer rounded-full border px-3 py-1.5 text-xs', channelId === o.id ? 'border-brand/60 bg-brand/10 text-brand' : 'border-ink-700 text-ink-300')}>
+              <input type="radio" name={`canal-${v.id}`} className="sr-only" checked={channelId === o.id} onChange={() => setChannelId(o.id)} />
+              {o.name}
+            </label>
+          ))}
+        </div>
+      </fieldset>
+      <fieldset>
+        <legend className={lab}>Visibilidade</legend>
+        <div className="flex gap-2">
+          {(['publico', 'privado'] as const).map((o) => (
+            <label key={o} className={cx('flex-1 cursor-pointer rounded-md border px-2.5 py-2 text-center text-sm', vis === o ? 'border-brand/60 bg-brand/10 text-brand' : 'border-ink-700 text-ink-300')}>
+              <input type="radio" name={`vis-${v.id}`} className="sr-only" checked={vis === o} onChange={() => setVis(o)} />
+              {o === 'publico' ? 'Público (estreia programada)' : 'Privado'}
+            </label>
+          ))}
+        </div>
+      </fieldset>
       <div className="grid grid-cols-2 gap-2">
         <label>
           <span className={lab}>Data da estreia</span>
@@ -181,8 +210,14 @@ function ScheduleForm({ v, initial, onClose }: { v: DemoVideo; initial?: Schedul
       </div>
       {date && time && (
         <p className="rounded-md border border-ink-700 bg-ink-850 px-2.5 py-2 text-[11px] leading-snug text-ink-300">
-          O Publicador envia o vídeo ao YouTube às <b className="text-ink-100">{uploadAt({ date, time }).time}</b>
-          {uploadAt({ date, time }).date !== date ? ' (um dia antes)' : ''}, 1 hora antes, e usa a opção <b className="text-ink-100">Programar</b> do YouTube. O vídeo fica privado e vira público sozinho às <b className="text-ink-100">{time}</b>.
+          {vis === 'publico' ? (
+            <>
+              O Publicador envia o vídeo ao YouTube às <b className="text-ink-100">{uploadAt({ date, time }).time}</b>
+              {uploadAt({ date, time }).date !== date ? ' (um dia antes)' : ''}, 1 hora antes, e usa a opção <b className="text-ink-100">Programar</b> do YouTube. O vídeo fica privado e vira público sozinho às <b className="text-ink-100">{time}</b>.
+            </>
+          ) : (
+            <>O Publicador envia o vídeo e ele <b className="text-ink-100">fica privado</b>. Você libera quando quiser.</>
+          )}
         </p>
       )}
       <p className="text-[11px] leading-snug text-ink-400">

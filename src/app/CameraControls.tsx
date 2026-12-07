@@ -1,10 +1,10 @@
 import { useT } from '../i18n/index.ts';
 import { useOfficeStore } from '../state/store.ts';
-import { IconChevron, IconFolder, IconFollow, IconHome, IconMinus, IconPlus, IconRotateLeft, IconRotateRight } from './icons.tsx';
+import { IconChat, IconChevron, IconFolder, IconFollow, IconHome, IconMinus, IconPlus, IconRotateLeft, IconRotateRight } from './icons.tsx';
 import { cx, IconButton } from './ui.tsx';
 
 /** Bottom-right camera cluster. Dispatches store camera commands consumed by the 3D scene. */
-export function CameraControls({ className, onOpenFolders }: { className?: string; onOpenFolders?: () => void }) {
+export function CameraControls({ className, onOpenFolders, onOpenChat }: { className?: string; onOpenFolders?: () => void; onOpenChat?: () => void }) {
   const t = useT();
   const camera = useOfficeStore((s) => s.camera);
   const selectedKey = useOfficeStore((s) => s.selectedKey);
@@ -47,6 +47,11 @@ export function CameraControls({ className, onOpenFolders }: { className?: strin
       </div>
 
       <div className="flex flex-col gap-1">
+        {onOpenChat && (
+          <IconButton label="Conversar com os agentes" onClick={onOpenChat}>
+            <IconChat />
+          </IconButton>
+        )}
         {onOpenFolders && (
           <IconButton label="Pastas dos agentes" onClick={onOpenFolders}>
             <IconFolder />

@@ -9,6 +9,7 @@ import { useDataSource } from '../data/useDataSource.ts';
 import { useT } from '../i18n/index.ts';
 import OfficeCanvas from '../office/OfficeCanvas.tsx';
 import { useOfficeStore, type DataMode } from '../state/store.ts';
+import { ChatPanel } from '../factory/ChatPanel.tsx';
 import { FoldersPanel } from '../factory/FoldersPanel.tsx';
 import { CameraControls } from './CameraControls.tsx';
 import { DetailPanel } from './DetailPanel.tsx';
@@ -37,6 +38,7 @@ export default function OfficeApp({ mode }: { mode: DataMode }) {
   const [openMenu, setOpenMenu] = useState<OpenMenu>(null);
   const [offlineDismissed, setOfflineDismissed] = useState(false);
   const [foldersOpen, setFoldersOpen] = useState(false);
+  const [chatOpen, setChatOpen] = useState(false);
   const fullscreen = useFullscreen();
 
   const sidebarOpen = isDesktop ? sidebarSetting : drawerOpen;
@@ -52,11 +54,12 @@ export default function OfficeApp({ mode }: { mode: DataMode }) {
   }, []);
 
   const onEscape = useCallback(() => {
+    if (chatOpen) return setChatOpen(false);
     if (foldersOpen) return setFoldersOpen(false);
     if (openMenu) return setOpenMenu(null);
     if (!isDesktop && drawerOpen) return setDrawerOpen(false);
     closeDetail();
-  }, [foldersOpen, openMenu, isDesktop, drawerOpen, closeDetail]);
+  }, [chatOpen, foldersOpen, openMenu, isDesktop, drawerOpen, closeDetail]);
 
   useKeyboardShortcuts({ toggleSidebar, toggleFullscreen: fullscreen.toggle, onEscape });
 
@@ -122,12 +125,14 @@ export default function OfficeApp({ mode }: { mode: DataMode }) {
 
           <CameraControls
             onOpenFolders={() => setFoldersOpen(true)}
+            onOpenChat={() => setChatOpen(true)}
             className={cx(
               'absolute right-3 bottom-3 z-10',
               // keep clear of the overlay detail panel on tablets; hide behind the bottom sheet on phones
               hasSelection && 'max-sm:hidden sm:right-[352px] xl:right-3',
             )}
           />
+          {chatOpen && <ChatPanel mode={mode} onClose={() => setChatOpen(false)} />}
           {foldersOpen && <FoldersPanel mode={mode} onClose={() => setFoldersOpen(false)} />}
         </main>
 

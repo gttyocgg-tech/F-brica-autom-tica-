@@ -1,7 +1,11 @@
 // ============================================================
 // tests/shape-partial.test.ts
 // ============================================================
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+
+vi.hoisted(() => {
+  process.env.DATABASE_URL ??= 'postgres://x@127.0.0.1:1/x';
+});
 import { shapePartial, f } from '../server/factory/http-kit.ts';
 
 const spec = { titulo: f.str(3, 100), tags: f.str(1, 40), publico: f.bool() };

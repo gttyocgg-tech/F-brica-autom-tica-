@@ -110,3 +110,14 @@ Pontos de atenção: a política de `slots.ts` (3 horários fixos, máx. 2/dia, 
 - `dispatch-v1.ts`: ordem legado → autenticação por escopo → limite por classe → rota.
 - `shapePartial` (http-kit): validação para PATCH, com `strict` e `require`.
 - Migração `007_rules.sql`: tabela `strikes`, trava de estados do vídeo (padrão `pauta`) e `strike_block_at`.
+
+## Regras de estado, publicação em fases e outbox (inativo até ligar o Postgres)
+
+- `asserts.ts`: `assertPodeRender / Aprovar / Publicar`, canal ativo, limite de strikes (`strike_block_at`, janela de 90 dias) e kill switch. Aceitam o cliente da transação e travam a linha do vídeo (`FOR UPDATE`). `guard()` converte `RuleError` em resposta problem+json (QUOTA ganha `Retry-After`).
+- Estados do vídeo: pauta → roteiro → assets → render → auditoria → revisao → aprovado → enviando → enviado → publicado, mais `falhou`. Um envio que falhou pode ser tentado de novo.
+- `publish-tx.ts`: **preparar** (regras, reserva e `enviando` numa transação), **enviar** (rede, fora da transação, com trava do canal e cota), **confirmar** ou **falhar** (estado e evento no mesmo commit). Arquivo já enviado antes (mesmo hash) é adotado sem subir de novo.
+- `outbox.ts`: o evento só existe se a transação commitar; `drenar()` copia para `api_events` (roda a cada 3 s em `startCrons`). Depois de 8 tentativas o evento vira "morto" e aparece em `pendentes()`.
+- `routes-rules.ts`: render, aprovar e publicar usando `guard`; checam o canal do token.
+- `dispatch-v1.ts`: agora também recusa (403) token de outro canal quando a rota tem `:canal`.
+- Migração `008_outbox.sql`: `outbox`, `audit_issues`, colunas `template_id/voice_profile_id/approved_at/sent_at` em `videos`, estado `enviando`.
+- Testes de banco rodam um arquivo por vez quando `TEST_DATABASE_URL` existe.

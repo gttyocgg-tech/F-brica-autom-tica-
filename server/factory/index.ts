@@ -7,6 +7,8 @@ import { collectRetention, retireDeadSeries } from './retention.ts';
 import { tokenFor } from './projects.ts';
 import { sweep } from './lifecycle.ts';
 import { backupNow, prune } from './backup.ts';
+import { drenar } from './outbox.ts';
+import { limparBaldes } from './rate-limit.ts';
 
 const HOUR = 3600_000;
 
@@ -37,6 +39,8 @@ export async function deadSeriesJob(): Promise<void> {
 /** Liga todas as tarefas. Devolve uma função que desliga. */
 export function startCrons(): () => void {
   const timers = [
+    setInterval(() => void drenar().catch((e: unknown) => console.error(`[outbox] ${(e as Error).message}`)), 3_000),
+    setInterval(() => void limparBaldes().catch(console.error), 24 * HOUR),
     setInterval(() => void retentionJob().catch(console.error), 24 * HOUR),
     setInterval(() => void deadSeriesJob().catch(console.error), 7 * 24 * HOUR),
     setInterval(() => void sweep().then((r) => console.log(`[sweep] ${r.deleted} objetos, ${r.bytes} B`)).catch(console.error), 6 * HOUR),

@@ -9,5 +9,7 @@ export default defineConfig({
     include: ['tests/**/*.test.ts', 'tests/**/*.test.mjs', 'src/**/*.test.ts', 'src/**/*.test.tsx'],
     environment: 'node',
     testTimeout: 20000,
+    // os testes de banco compartilham o mesmo Postgres: um arquivo por vez
+    fileParallelism: !process.env.TEST_DATABASE_URL,
   },
 });

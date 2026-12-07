@@ -2,7 +2,7 @@
 // server/factory/dispatch-v1.ts — dispatcher com as três camadas
 // ============================================================
 import { compat } from './compat.ts';
-import { authenticate, type Auth, type Reply, type Scope } from './http-kit.ts';
+import { authenticate, channelScope, problem, type Auth, type Reply, type Scope } from './http-kit.ts';
 import { comLimite } from './rate-limit.ts';
 
 type Handler = (params: Record<string, string>, ctx: { url: URL; body: Record<string, unknown>; headers: Headers }, auth: Auth) => Promise<Reply>;
@@ -26,6 +26,9 @@ export async function despachar(req: Request, rotas: Rota[]): Promise<Response> 
     // 2. autenticação por escopo
     const auth = await authenticate(req.headers.get('authorization') ?? undefined, [r.escopo]);
     if (!('tokenId' in auth)) return json(auth);
+
+    // 2b. token restrito a um canal só passa nas rotas desse canal
+    if (params.canal && !channelScope(auth, params.canal)) return json(problem('FORBIDDEN', 'token de outro canal'));
 
     // 3. rate limit pela classe da rota
     const res = await comLimite(auth.tokenId, r.classe, async () => {

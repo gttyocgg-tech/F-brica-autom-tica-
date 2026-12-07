@@ -1,0 +1,39 @@
+# ============================================================
+# Caddyfile — troque o e-mail e o domínio abaixo antes de subir (docker-compose.prod.yml)
+# ============================================================
+{
+  email voce@exemplo.com
+  servers {
+    timeouts {
+      read_body 120s
+      idle 300s
+    }
+  }
+}
+
+fabrica.exemplo.com {
+  encode zstd gzip
+
+  @sse path /api/v1/eventos
+  handle @sse {
+    reverse_proxy web:4317 {
+      flush_interval -1
+      transport http {
+        read_timeout 0
+      }
+    }
+  }
+
+  handle /api/* {
+    reverse_proxy web:4317
+  }
+
+  handle {
+    reverse_proxy web:4317
+    header {
+      Strict-Transport-Security "max-age=31536000; includeSubDomains"
+      X-Content-Type-Options nosniff
+      Referrer-Policy strict-origin-when-cross-origin
+    }
+  }
+}

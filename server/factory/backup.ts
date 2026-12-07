@@ -3,12 +3,13 @@
 // Backup do Postgres: pg_dump -> gzip -> AES-256-GCM. Formato do arquivo:
 //   [12 bytes IV]["v1"][dados criptografados][16 bytes de autenticação]
 // ============================================================
-import { createCipheriv, createHash, createHmac, randomBytes, scryptSync } from 'node:crypto';
+import { createCipheriv, randomBytes, scryptSync } from 'node:crypto';
 import { spawn } from 'node:child_process';
 import { appendFileSync, createReadStream, createWriteStream, mkdirSync, readdirSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
 import { pipeline } from 'node:stream/promises';
 import { join } from 'node:path';
 import { createGzip } from 'node:zlib';
+import { put } from './s3.ts';
 
 const DIR = process.env.BACKUP_DIR ?? '/data/backups';
 const KEEP_DAYS = 30;
@@ -65,34 +66,6 @@ export function prune(): string[] {
   return removed;
 }
 
-/** PUT assinado (SigV4) no R2/S3. */
-async function putSigned(url: string, body: Buffer, accessKey: string, secret: string) {
-  const u = new URL(url);
-  const amzDate = new Date().toISOString().replace(/[:-]|\.\d{3}/g, '');
-  const day = amzDate.slice(0, 8);
-  const payloadHash = createHash('sha256').update(body).digest('hex');
-  const canonicalHeaders = `host:${u.host}\nx-amz-content-sha256:${payloadHash}\nx-amz-date:${amzDate}\n`;
-  const signed = `host;x-amz-content-sha256;x-amz-date`;
-  const canonical = ['PUT', u.pathname, '', canonicalHeaders, signed, payloadHash].join('\n');
-  const scope = `${day}/auto/s3/aws4_request`;
-  const toSign = ['AWS4-HMAC-SHA256', amzDate, scope, createHash('sha256').update(canonical).digest('hex')].join('\n');
-  const h = (k: Buffer | string, d: string) => createHmac('sha256', k).update(d).digest();
-  const signing = h(h(h(h('AWS4' + secret, day), 'auto'), 's3'), 'aws4_request');
-  const signature = createHmac('sha256', signing).update(toSign).digest('hex');
-
-  const r = await fetch(url, {
-    method: 'PUT',
-    headers: {
-      'x-amz-date': amzDate,
-      'x-amz-content-sha256': payloadHash,
-      Authorization: `AWS4-HMAC-SHA256 Credential=${accessKey}/${scope}, SignedHeaders=${signed}, Signature=${signature}`,
-      'Content-Type': 'application/octet-stream',
-    },
-    body,
-  });
-  if (!r.ok) throw new Error(`upload backup ${r.status}`);
-}
-
 export async function backupNow(): Promise<{ file: string; uploaded: boolean }> {
   const file = await dumpEncrypted();
   let uploaded = false;
@@ -105,7 +78,7 @@ export async function backupNow(): Promise<{ file: string; uploaded: boolean }> 
         .on('end', () => res(Buffer.concat(chunks)))
         .on('error', rej);
     });
-    await putSigned(`${R2_ENDPOINT}/${R2_BUCKET}/${file.split('/').pop()}`, buf, R2_ACCESS_KEY, R2_SECRET_KEY);
+    await put(`backups/${file.split('/').pop()}`, buf, 'application/octet-stream');
     uploaded = true;
   }
   return { file, uploaded };

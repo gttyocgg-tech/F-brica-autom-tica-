@@ -1,0 +1,52 @@
+{
+  "headers": [
+    {
+      "method": "GET",
+      "key": "capas/a.png",
+      "contentType": null,
+      "body": "",
+      "authorization": "AWS4-HMAC-SHA256 Credential=AKIDEXAMPLE/20240115/auto/s3/aws4_request, SignedHeaders=host;x-amz-content-sha256;x-amz-date, Signature=55aa797a3f36b272b30bccdcea3850d8bbf008d7f9aa4f5ba93e1a7a87763a46",
+      "sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "date": "20240115T120000Z"
+    },
+    {
+      "method": "HEAD",
+      "key": "capas/a.png",
+      "contentType": null,
+      "body": "",
+      "authorization": "AWS4-HMAC-SHA256 Credential=AKIDEXAMPLE/20240115/auto/s3/aws4_request, SignedHeaders=host;x-amz-content-sha256;x-amz-date, Signature=30a8e750e8d46952b80c504812ffe6a0f75b1abdcaa7f1ff6ee37b3f60af3336",
+      "sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "date": "20240115T120000Z"
+    },
+    {
+      "method": "DELETE",
+      "key": "videos/2024/v 1 (final)!.mp4",
+      "contentType": null,
+      "body": "",
+      "authorization": "AWS4-HMAC-SHA256 Credential=AKIDEXAMPLE/20240115/auto/s3/aws4_request, SignedHeaders=host;x-amz-content-sha256;x-amz-date, Signature=80b9f9853626b365eef463a5c74bb5dc28592bc5016699b564e57ecf10f34bc1",
+      "sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "date": "20240115T120000Z"
+    },
+    {
+      "method": "PUT",
+      "key": "backups/dump-2024.sql.gz.enc",
+      "contentType": "application/octet-stream",
+      "body": "conteudo do backup",
+      "authorization": "AWS4-HMAC-SHA256 Credential=AKIDEXAMPLE/20240115/auto/s3/aws4_request, SignedHeaders=content-type;host;x-amz-content-sha256;x-amz-date, Signature=6f1bb8cad14006c7e40570ea50821269265b6e4b3a7e3f68ca84e884f6ff4c57",
+      "sha": "1b7a59df50381bc560ff3f6c901da6c9b9591c2ed7ce96ed17d6fbf0b921fb04",
+      "date": "20240115T120000Z"
+    }
+  ],
+  "presign": [
+    {
+      "key": "capas/a.png",
+      "ttl": 900,
+      "url": "http://minio.local:9000/fabrica/capas/a.png?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=AKIDEXAMPLE%2F20240115%2Fauto%2Fs3%2Faws4_request&X-Amz-Date=20240115T120000Z&X-Amz-Expires=900&X-Amz-SignedHeaders=host&X-Amz-Signature=49c2263d08af93afb0d09e7a7cc044813eb76ca5d7bf3f3796c3cf702fd4d558"
+    },
+    {
+      "key": "videos/ação (1).mp4",
+      "ttl": 3600,
+      "url": "http://minio.local:9000/fabrica/videos/a%C3%A7%C3%A3o%20%281%29.mp4?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=AKIDEXAMPLE%2F20240115%2Fauto%2Fs3%2Faws4_request&X-Amz-Date=20240115T120000Z&X-Amz-Expires=3600&X-Amz-SignedHeaders=host&X-Amz-Signature=8214908498b1d3f676e4f5b48152d460e0a4b69398b787a15d2d68704e2fa923"
+    }
+  ]
+}

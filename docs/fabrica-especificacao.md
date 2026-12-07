@@ -136,3 +136,10 @@ Pontos de atenção: a política de `slots.ts` (3 horários fixos, máx. 2/dia, 
 - **Outbox por savepoint**: cada evento tem o seu savepoint. Um evento com problema não trava a fila: ele ganha uma tentativa e os vizinhos publicam. `drenar()` devolve `{ publicados, falhos }`.
 - **Dev com Docker**: `npm run docker:dev` sobe Postgres, MinIO, migrações, web e os dois workers (`docker-compose.dev.yml` + `Dockerfile.factory`). Copia `.env.dev.example` para `.env.dev` se faltar. As migrações rodam uma vez cada (`scripts/docker-migrar.sh`). `npm run docker:dev:down` apaga os volumes.
 - O `Dockerfile` da raiz continua sendo o do painel no Railway; o `Dockerfile.factory` é separado de propósito (usa usuário sem privilégios, que não conseguiria escrever num volume do Railway montado como root).
+
+## Armazenamento S3/R2 e produção em Docker (inativo até ligar o Postgres)
+
+- **`s3.ts`**: um único assinador SigV4 para PUT, GET, HEAD, DELETE e URL pré-assinada (`presignGet`, até 7 dias). Conferido contra a biblioteca oficial da AWS (botocore) em `tests/s3.test.ts`. O `lifecycle.ts` (apagar) e o `backup.ts` (enviar) usam esse assinador; a variável `R2_DELETE_ENDPOINT` deixou de existir. Chaves com espaço ou símbolos são codificadas como o S3 exige.
+- **Produção**: `docker-compose.prod.yml` + `Caddyfile` (HTTPS automático, fluxo de eventos sem corte) + `.env.prod.example`. Passos: `cp .env.prod.example .env.prod` e preencher; criar `secrets/pg_senha.txt` com a mesma senha do `DATABASE_URL`; trocar e-mail e domínio no `Caddyfile`; `docker compose -f docker-compose.prod.yml --env-file .env.prod up -d --build`.
+- O painel roda com **1 instância** (pastas e cofre ficam em arquivos em `/data`, sem trava entre processos). O render pode ter 2 réplicas.
+- Os três papéis (web, render, outbox) rodam com o mesmo usuário (uid 10001), porque compartilham o volume `/data`.

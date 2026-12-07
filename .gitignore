@@ -9,6 +9,9 @@ Thumbs.db
 .env
 .env.*
 !.env.example
+!.env.dev.example
+!.env.prod.example
+secrets/
 # Local runtime data (never commit real sessions/logs)
 .agent-office/
 .agent-office-test/

@@ -2,6 +2,7 @@
 // server/factory/lifecycle.ts  (21)
 // ============================================================
 import { pool } from './db.ts';
+import { del } from './s3.ts';
 
 const RETAIN_DAYS: Record<string, number> = {
   intermediate: 30,
@@ -56,14 +57,8 @@ export async function sweep(limit = 200): Promise<SweepResult> {
 }
 
 async function deleteRemote(key: string) {
-  const { R2_DELETE_ENDPOINT, R2_ACCESS_KEY, R2_SECRET_KEY, R2_BUCKET } = process.env;
-  if (!R2_DELETE_ENDPOINT) throw new Error('sem endpoint de storage');
-  const url = `${R2_DELETE_ENDPOINT}/${R2_BUCKET}/${key}`;
-  const r = await fetch(url, {
-    method: 'DELETE',
-    headers: { Authorization: `Bearer ${R2_ACCESS_KEY}:${R2_SECRET_KEY}` },
-  });
-  if (!r.ok && r.status !== 404) throw new Error(`delete ${r.status}`);
+  const existia = await del(key);
+  if (!existia) console.warn(`[sweep] ${key} ja nao existia no storage`);
 }
 
 export async function storageReport() {

@@ -1,0 +1,134 @@
+# ============================================================
+# docker-compose.prod.yml — uso: docker compose -f docker-compose.prod.yml --env-file .env.prod up -d --build
+# Antes: cp .env.prod.example .env.prod e preencher; criar secrets/pg_senha.txt (a mesma senha do DATABASE_URL).
+# ============================================================
+name: fabrica
+
+x-log: &log
+  driver: json-file
+  options:
+    max-size: "20m"
+    max-file: "3"
+
+x-worker: &worker
+  restart: unless-stopped
+  stop_grace_period: 120s
+  logging: *log
+  env_file: [.env.prod]
+  depends_on:
+    migrar:
+      condition: service_completed_successfully
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    logging: *log
+    environment:
+      POSTGRES_DB: fabrica
+      POSTGRES_USER: fabrica
+      POSTGRES_PASSWORD_FILE: /run/secrets/pg_senha
+    secrets: [pg_senha]
+    volumes: ["pg:/var/lib/postgresql/data"]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U fabrica -d fabrica"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+    deploy:
+      resources:
+        limits: { cpus: "2.0", memory: 2G }
+        reservations: { memory: 512M }
+    command: >
+      postgres -c shared_buffers=512MB -c max_connections=120
+               -c work_mem=16MB -c maintenance_work_mem=128MB
+               -c wal_compression=on -c log_min_duration_statement=2000
+
+  migrar:
+    build: { context: ., dockerfile: Dockerfile.factory, target: base }
+    env_file: [.env.prod]
+    volumes: ["./db/migrations:/mig:ro", "./scripts/docker-migrar.sh:/migrar.sh:ro"]
+    entrypoint: ["sh", "/migrar.sh"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: "no"
+
+  web:
+    build: { context: ., dockerfile: Dockerfile.factory, target: web }
+    restart: unless-stopped
+    logging: *log
+    env_file: [.env.prod]
+    environment:
+      PORT: "4317"
+      AGENT_OFFICE_ALLOW_REMOTE: "1"
+      FABRICA_DATA_DIR: /data
+    volumes: ["dados:/data"]
+    depends_on:
+      migrar:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:4317/api/health"]
+      interval: 20s
+      timeout: 4s
+      retries: 3
+    deploy:
+      # 1 instância: pastas e cofre ficam em arquivos (/data), sem trava entre processos.
+      # Para 2 ou mais, antes mova esse armazenamento para o Postgres.
+      replicas: 1
+      resources:
+        limits: { cpus: "0.75", memory: 640M }
+      update_config:
+        parallelism: 1
+        order: start-first
+        failure_action: rollback
+
+  worker-render:
+    <<: *worker
+    build: { context: ., dockerfile: Dockerfile.factory, target: worker-render }
+    environment:
+      RENDER_MOUNT: /data
+      WORKER_PAPEL: render
+    volumes: ["dados:/data"]
+    deploy:
+      replicas: 2
+      resources:
+        limits: { cpus: "2.0", memory: 3G }
+        reservations: { memory: 768M }
+      update_config:
+        parallelism: 1
+        order: stop-first        # um sai antes do outro entrar, para não estourar CPU
+        failure_action: rollback
+
+  worker-outbox:
+    <<: *worker
+    build: { context: ., dockerfile: Dockerfile.factory, target: worker-outbox }
+    environment:
+      BACKUP_DIR: /data/backups
+    volumes: ["dados:/data"]
+    deploy:
+      replicas: 1
+      resources:
+        limits: { cpus: "0.5", memory: 512M }
+
+  proxy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    logging: *log
+    ports: ["80:80", "443:443"]
+    volumes:
+      - "./Caddyfile:/etc/caddy/Caddyfile:ro"
+      - "caddy:/data"
+    depends_on: [web]
+    deploy:
+      resources:
+        limits: { cpus: "0.5", memory: 256M }
+
+volumes:
+  pg:
+  dados:
+  caddy:
+
+secrets:
+  pg_senha:
+    file: ./secrets/pg_senha.txt

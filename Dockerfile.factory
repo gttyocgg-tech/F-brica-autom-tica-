@@ -21,14 +21,18 @@ FROM deps AS build
 COPY . .
 RUN npm run build && npm prune --omit=dev
 
+# Os três papéis usam o MESMO usuário (uid 10001): o volume /data é compartilhado e cada um
+# precisa conseguir ler e escrever o que o outro criou.
+
 # ---------- web ----------
 FROM base AS web
 COPY --from=build /app/node_modules ./node_modules
 COPY --from=build /app/dist ./dist
 COPY --from=build /app/dist-server ./dist-server
 COPY --from=build /app/package.json ./package.json
-RUN useradd -r -u 10001 -s /usr/sbin/nologin app && chown -R app:app /app
+RUN useradd -r -u 10001 -s /usr/sbin/nologin app && mkdir -p /data && chown -R app:app /app /data
 USER app
+VOLUME ["/data"]
 EXPOSE 4317
 HEALTHCHECK --interval=30s --timeout=5s --start-period=30s --retries=3 \
   CMD curl -fsS "http://127.0.0.1:${PORT:-4317}/api/health" || exit 1
@@ -41,7 +45,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg \
 COPY --from=build /app/node_modules ./node_modules
 COPY --from=build /app/dist-server ./dist-server
 COPY --from=build /app/package.json ./package.json
-RUN useradd -r -u 10002 -s /usr/sbin/nologin app && mkdir -p /data && chown -R app:app /app /data
+RUN useradd -r -u 10001 -s /usr/sbin/nologin app && mkdir -p /data && chown -R app:app /app /data
 USER app
 VOLUME ["/data"]
 HEALTHCHECK --interval=30s --timeout=5s --start-period=40s --retries=3 \
@@ -53,7 +57,7 @@ FROM base AS worker-outbox
 COPY --from=build /app/node_modules ./node_modules
 COPY --from=build /app/dist-server ./dist-server
 COPY --from=build /app/package.json ./package.json
-RUN useradd -r -u 10003 -s /usr/sbin/nologin app && mkdir -p /data/backups && chown -R app:app /app /data
+RUN useradd -r -u 10001 -s /usr/sbin/nologin app && mkdir -p /data/backups && chown -R app:app /app /data
 USER app
 VOLUME ["/data"]
 HEALTHCHECK --interval=30s --timeout=5s --start-period=40s --retries=3 \

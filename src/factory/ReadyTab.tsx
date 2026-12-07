@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import { cx } from '../app/ui.tsx';
 import { channelColor } from './roles.ts';
+import { clearSchedule, formatSchedule, setSchedule, useSchedules, type Schedule, type Visibility } from './schedule.ts';
 import { AUDIT_PASS, DEMO_VIDEOS, isApproved, type DemoVideo, type ReadyState } from './videos.ts';
 
 type Filter = 'todos' | ReadyState;
@@ -76,9 +77,50 @@ export function ReadyTab() {
 
 function VideoRow({ v, open, onToggle }: { v: DemoVideo; open: boolean; onToggle: () => void }) {
   const ok = isApproved(v);
+  const schedules = useSchedules();
+  const sched = schedules[v.id];
+  const [menu, setMenu] = useState(false);
+  const [form, setForm] = useState(false);
   return (
-    <li>
-      <button type="button" onClick={onToggle} aria-expanded={open} className="flex w-full items-start gap-2.5 px-3 py-2.5 text-left hover:bg-ink-800">
+    <li className="relative">
+      <button
+        type="button"
+        onClick={() => setMenu((m) => !m)}
+        aria-label={`Opções de ${v.title}`}
+        aria-expanded={menu}
+        className="absolute top-2 right-1.5 z-10 grid size-8 place-items-center rounded text-lg leading-none text-ink-300 hover:bg-ink-800 hover:text-ink-100"
+      >
+        ⋮
+      </button>
+      {menu && (
+        <div role="menu" className="absolute top-10 right-2 z-20 rounded-md border border-ink-700 bg-ink-900 py-1 shadow-xl shadow-black/60">
+          <button
+            type="button"
+            role="menuitem"
+            onClick={() => {
+              setMenu(false);
+              setForm(true);
+            }}
+            className="block w-full px-3 py-2 text-left text-sm text-ink-100 hover:bg-ink-800"
+          >
+            Programar postagem
+          </button>
+          {sched && (
+            <button
+              type="button"
+              role="menuitem"
+              onClick={() => {
+                setMenu(false);
+                clearSchedule(v.id);
+              }}
+              className="block w-full px-3 py-2 text-left text-sm text-state-error hover:bg-ink-800"
+            >
+              Cancelar programação
+            </button>
+          )}
+        </div>
+      )}
+      <button type="button" onClick={onToggle} aria-expanded={open} className="flex w-full items-start gap-2.5 py-2.5 pr-10 pl-3 text-left hover:bg-ink-800">
         <span
           aria-hidden="true"
           className="mt-0.5 grid size-10 shrink-0 place-items-center rounded bg-ink-700 font-mono text-[10px] text-ink-300"
@@ -91,13 +133,81 @@ function VideoRow({ v, open, onToggle }: { v: DemoVideo; open: boolean; onToggle
             <span className={ok ? 'text-state-available' : 'text-state-waiting'}>
               {ok ? '✓' : '⚠'} {fmt(v.score)}
             </span>
-            <span className="text-ink-400">{STATE_LABEL[v.state]}</span>
-            <span className="text-ink-400">{v.publishAt ? `Postagem: ${v.publishAt}` : 'Sem data'}</span>
+            <span className="text-ink-400">{sched ? 'Programado' : STATE_LABEL[v.state]}</span>
+            <span className="text-ink-400">
+              {sched ? `Postagem: ${formatSchedule(sched)} · ${sched.visibility === 'publico' ? 'público' : 'privado'}` : v.publishAt ? `Postagem: ${v.publishAt}` : 'Sem data'}
+            </span>
           </span>
         </span>
       </button>
+      {form && <ScheduleForm v={v} initial={sched} onClose={() => setForm(false)} />}
       {open && <VideoDetail v={v} ok={ok} />}
     </li>
+  );
+}
+
+function ScheduleForm({ v, initial, onClose }: { v: DemoVideo; initial?: Schedule; onClose: () => void }) {
+  const [date, setDate] = useState(initial?.date ?? '');
+  const [time, setTime] = useState(initial?.time ?? '18:00');
+  const [vis, setVis] = useState<Visibility>(initial?.visibility ?? 'privado');
+  const [error, setError] = useState('');
+  const blocked = v.issues.some((i) => i.sev === 'grave');
+  const input = 'w-full rounded-md border border-ink-700 bg-ink-850 px-2.5 py-2 text-sm text-ink-100 focus:border-brand focus:outline-none';
+  const lab = 'mb-1 block font-mono text-[10px] tracking-wide text-ink-400 uppercase';
+  const save = () => {
+    if (!date) return setError('Escolha a data.');
+    if (!time) return setError('Escolha o horário.');
+    setSchedule(v.id, { date, time, visibility: vis });
+    onClose();
+  };
+  return (
+    <form
+      className="space-y-3 border-t border-ink-800 bg-ink-900/80 px-3 py-3"
+      onSubmit={(e) => {
+        e.preventDefault();
+        save();
+      }}
+    >
+      <p className="font-mono text-xs text-brand">&gt; programar postagem</p>
+      {blocked && <p className="text-[11px] text-state-waiting">Este vídeo tem erro grave pendente do Auditor. Revise antes de postar.</p>}
+      <div className="grid grid-cols-2 gap-2">
+        <label>
+          <span className={lab}>Data</span>
+          <input type="date" className={input} value={date} onChange={(e) => setDate(e.target.value)} />
+        </label>
+        <label>
+          <span className={lab}>Horário</span>
+          <input type="time" className={input} value={time} onChange={(e) => setTime(e.target.value)} />
+        </label>
+      </div>
+      <fieldset>
+        <legend className={lab}>Visibilidade</legend>
+        <div className="flex gap-2">
+          {(['publico', 'privado'] as const).map((o) => (
+            <label key={o} className={cx('flex-1 cursor-pointer rounded-md border px-2.5 py-2 text-center text-sm', vis === o ? 'border-brand/60 bg-brand/10 text-brand' : 'border-ink-700 text-ink-300')}>
+              <input type="radio" name={`vis-${v.id}`} className="sr-only" checked={vis === o} onChange={() => setVis(o)} />
+              {o === 'publico' ? 'Público' : 'Privado'}
+            </label>
+          ))}
+        </div>
+      </fieldset>
+      <p className="text-[11px] leading-snug text-ink-400">
+        O Publicador prepara o título, a descrição e a capa. Por enquanto a programação fica salva só neste aparelho; o envio ao YouTube vem depois.
+      </p>
+      {error && (
+        <p role="alert" className="text-xs text-state-error">
+          {error}
+        </p>
+      )}
+      <div className="flex gap-2">
+        <button type="button" onClick={onClose} className="rounded-md border border-ink-700 px-3 py-2 text-sm text-ink-300 hover:text-ink-100">
+          Cancelar
+        </button>
+        <button type="submit" className="flex-1 rounded-md border border-brand/60 bg-brand/10 px-3 py-2 text-sm font-medium text-brand hover:bg-brand/20">
+          Salvar programação
+        </button>
+      </div>
+    </form>
   );
 }
 

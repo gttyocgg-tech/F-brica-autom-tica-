@@ -13,6 +13,7 @@ const ROLE_LOOK: Record<RoleId, Partial<Look>> = {
   narrador: { hair: 'short', accessory: 'headset' },
   editor: { hair: 'beanie', accessory: 'glasses' },
   auditor: { hair: 'short', accessory: 'glasses', pants: '#283238' },
+  publicador: { hair: 'curly', accessory: 'headset' },
   mordomo: { hair: 'bald', accessory: 'none', pants: '#1d201e', shoes: '#1d201e' },
 };
 

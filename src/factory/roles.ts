@@ -4,7 +4,7 @@
  */
 import type { DemoProfile } from '../data/demo.ts';
 
-export type RoleId = 'designer' | 'pauteiro' | 'roteirista' | 'narrador' | 'editor' | 'auditor' | 'mordomo';
+export type RoleId = 'designer' | 'pauteiro' | 'roteirista' | 'narrador' | 'editor' | 'auditor' | 'publicador' | 'mordomo';
 
 export interface RoleDef {
   id: RoleId;
@@ -68,6 +68,14 @@ export const ROLES: readonly RoleDef[] = [
     tools: ['Fontes', 'ffmpeg', 'Diretrizes YT'],
   },
   {
+    id: 'publicador',
+    name: 'Publicador',
+    color: '#60A5FA',
+    role: 'Título · Descrição · Postagem',
+    tasks: ['Preparar título e descrição', 'Conferir a capa do vídeo', 'Escolher público ou privado', 'Programar data e horário'],
+    tools: ['YouTube API', 'Capa', 'Tags'],
+  },
+  {
     id: 'mordomo',
     name: 'Mordomo',
     color: '#8FA3B8',
@@ -86,10 +94,10 @@ export interface ChannelDef {
   roles: RoleId[];
 }
 
-/** Demo: a casa tem 10 mesas, então o 2º canal mostra só 3 funções. */
+/** Demo: a casa tem 10 mesas (8 + 2). */
 export const DEMO_CHANNELS: readonly ChannelDef[] = [
-  { id: 'carros', name: 'Canal de Carros', color: '#E5575B', roles: ['designer', 'pauteiro', 'roteirista', 'narrador', 'editor', 'auditor', 'mordomo'] },
-  { id: 'historia', name: 'Canal de História', color: '#F2A93B', roles: ['designer', 'pauteiro', 'roteirista'] },
+  { id: 'carros', name: 'Canal de Carros', color: '#E5575B', roles: ['designer', 'pauteiro', 'roteirista', 'narrador', 'editor', 'auditor', 'publicador', 'mordomo'] },
+  { id: 'historia', name: 'Canal de História', color: '#F2A93B', roles: ['pauteiro', 'roteirista'] },
 ];
 
 export function factoryProfiles(channels: readonly ChannelDef[] = DEMO_CHANNELS): DemoProfile[] {
@@ -120,6 +128,6 @@ export function channelColor(name: string | null): string {
 
 /** Função de um agente da fábrica a partir da chave (ex.: demo:fab-carros-auditor). */
 export function roleOfKey(key: string): RoleId | null {
-  const m = /fab-[a-z0-9]+-(designer|pauteiro|roteirista|narrador|editor|auditor|mordomo)$/.exec(key);
+  const m = /fab-[a-z0-9]+-(designer|pauteiro|roteirista|narrador|editor|auditor|publicador|mordomo)$/.exec(key);
   return (m?.[1] as RoleId | undefined) ?? null;
 }

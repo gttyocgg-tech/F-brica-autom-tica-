@@ -43,8 +43,13 @@ Estado: **parte visual feita em modo demo (simulado)**. O servidor de agentes ai
 - Permissões no servidor: cada agente escreve só na própria pasta e lê só as etapas anteriores; o Mordomo cria pastas, move para a lixeira e "ajeita", mas não escreve conteúdo.
 - Escrever exige o token principal (o mesmo do ingest); ler exige o token de visualização.
 
+## Painel: pastas, programação e Publicador (feito, demo)
+- Botão **Pastas** acima do zoom: lista as pastas por agente (só aparecem quando o agente começa; o Mordomo cria e nomeia). Filtros imagens/vídeos/roteiros/áudio e download (real só no modo ao vivo).
+- Aba **Prontos**: menu **⋮** em cada vídeo → **Programar postagem** (data, horário, público/privado). Salvo só no aparelho por enquanto.
+- Novo agente **Publicador** (título, descrição, capa, postagem). Por enquanto só prepara; privado até o usuário liberar.
+
 ## Falta fazer
-1. Botão **+ Canal** com o formulário, e um painel por canal (link e token próprios).
+1. Um painel por canal (link e token próprios).
 2. Ligar o painel ao servidor de pastas (hoje **+ Canal** e **Prontos** ainda são locais/demo), zip de download, cofre de chaves.
 3. Chat com os agentes; Auditor real; Publicador (YouTube OAuth).
 4. PC por agente, TV de status e remoção das mesas sobrando.

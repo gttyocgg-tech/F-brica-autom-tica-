@@ -9,6 +9,7 @@ import { useDataSource } from '../data/useDataSource.ts';
 import { useT } from '../i18n/index.ts';
 import OfficeCanvas from '../office/OfficeCanvas.tsx';
 import { useOfficeStore, type DataMode } from '../state/store.ts';
+import { FoldersPanel } from '../factory/FoldersPanel.tsx';
 import { CameraControls } from './CameraControls.tsx';
 import { DetailPanel } from './DetailPanel.tsx';
 import { useFullscreen, useMediaQuery, useStaleLive } from './hooks.ts';
@@ -35,6 +36,7 @@ export default function OfficeApp({ mode }: { mode: DataMode }) {
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [openMenu, setOpenMenu] = useState<OpenMenu>(null);
   const [offlineDismissed, setOfflineDismissed] = useState(false);
+  const [foldersOpen, setFoldersOpen] = useState(false);
   const fullscreen = useFullscreen();
 
   const sidebarOpen = isDesktop ? sidebarSetting : drawerOpen;
@@ -50,10 +52,11 @@ export default function OfficeApp({ mode }: { mode: DataMode }) {
   }, []);
 
   const onEscape = useCallback(() => {
+    if (foldersOpen) return setFoldersOpen(false);
     if (openMenu) return setOpenMenu(null);
     if (!isDesktop && drawerOpen) return setDrawerOpen(false);
     closeDetail();
-  }, [openMenu, isDesktop, drawerOpen, closeDetail]);
+  }, [foldersOpen, openMenu, isDesktop, drawerOpen, closeDetail]);
 
   useKeyboardShortcuts({ toggleSidebar, toggleFullscreen: fullscreen.toggle, onEscape });
 
@@ -118,12 +121,14 @@ export default function OfficeApp({ mode }: { mode: DataMode }) {
           {showOffline && <OfflineOverlay onDismiss={() => setOfflineDismissed(true)} />}
 
           <CameraControls
+            onOpenFolders={() => setFoldersOpen(true)}
             className={cx(
               'absolute right-3 bottom-3 z-10',
               // keep clear of the overlay detail panel on tablets; hide behind the bottom sheet on phones
               hasSelection && 'max-sm:hidden sm:right-[352px] xl:right-3',
             )}
           />
+          {foldersOpen && <FoldersPanel mode={mode} onClose={() => setFoldersOpen(false)} />}
         </main>
 
         {selectedKey && <DetailPanel onClose={closeDetail} />}

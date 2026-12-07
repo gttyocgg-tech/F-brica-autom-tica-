@@ -197,3 +197,34 @@ describe('putFile (streaming)', () => {
     }
   });
 });
+
+describe('estilo de endereço virtual-host (Railway Buckets)', () => {
+  beforeEach(() => {
+    vi.stubEnv('R2_ENDPOINT', 'https://t3.storageapi.dev');
+    vi.stubEnv('R2_BUCKET', 'meu-bucket-abc');
+    vi.stubEnv('R2_ACCESS_KEY', 'AKIDEXAMPLE');
+    vi.stubEnv('R2_SECRET_KEY', 'segredo');
+  });
+
+  it('padrão continua sendo path-style', () => {
+    const u = new URL(presignGet('a/b c.mp4', 60));
+    expect(u.host).toBe('t3.storageapi.dev');
+    expect(u.pathname).toBe('/meu-bucket-abc/a/b%20c.mp4');
+  });
+
+  it('R2_URL_STYLE=virtual põe o bucket no host e a chave no caminho', () => {
+    vi.stubEnv('R2_URL_STYLE', 'virtual');
+    const u = new URL(presignGet('a/b c.mp4', 60));
+    expect(u.protocol).toBe('https:');
+    expect(u.host).toBe('meu-bucket-abc.t3.storageapi.dev');
+    expect(u.pathname).toBe('/a/b%20c.mp4');
+    expect(u.searchParams.get('X-Amz-Signature')).toMatch(/^[0-9a-f]{64}$/);
+  });
+
+  it('put no estilo virtual usa o host do bucket', async () => {
+    vi.stubEnv('R2_URL_STYLE', 'virtual');
+    await put('videos/x.mp4', Buffer.from('oi'), 'video/mp4');
+    expect(chamadas[0].url).toBe('https://meu-bucket-abc.t3.storageapi.dev/videos/x.mp4');
+    expect(chamadas[0].headers.authorization ?? chamadas[0].headers.Authorization).toContain('SignedHeaders=');
+  });
+});

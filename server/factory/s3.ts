@@ -6,7 +6,7 @@ import { createReadStream, statSync } from 'node:fs';
 import { Readable } from 'node:stream';
 
 interface Conf {
-  endpoint: string; bucket: string; accessKey: string; secretKey: string; region: string;
+  endpoint: string; bucket: string; accessKey: string; secretKey: string; region: string; virtual: boolean;
 }
 
 function conf(): Conf {
@@ -15,7 +15,17 @@ function conf(): Conf {
   const accessKey = process.env.R2_ACCESS_KEY;
   const secretKey = process.env.R2_SECRET_KEY;
   if (!endpoint || !bucket || !accessKey || !secretKey) throw new Error('storage nao configurado');
-  return { endpoint: endpoint.replace(/\/$/, ''), bucket, accessKey, secretKey, region: process.env.R2_REGION ?? 'auto' };
+  return { endpoint: endpoint.replace(/\/$/, ''), bucket, accessKey, secretKey, region: process.env.R2_REGION ?? 'auto',
+    // R2_URL_STYLE=virtual: https://bucket.endpoint/chave (Railway Buckets). Padrão: https://endpoint/bucket/chave (R2, MinIO).
+    virtual: (process.env.R2_URL_STYLE ?? 'path') === 'virtual',
+  };
+}
+
+function objUrl(c: Conf, key: string): URL {
+  const caminho = key.split('/').map(enc).join('/');
+  if (!c.virtual) return new URL(`${c.endpoint}/${c.bucket}/${caminho}`);
+  const base = new URL(c.endpoint);
+  return new URL(`${base.protocol}//${c.bucket}.${base.host}/${caminho}`);
 }
 
 /** RFC 3986 estrito, como o S3 exige. `encodeURIComponent` sozinho não basta. */
@@ -72,7 +82,7 @@ export interface Opcoes {
 
 async function chamar(metodo: string, key: string, o: Opcoes = {}): Promise<Response> {
   const c = conf();
-  const url = new URL(`${c.endpoint}/${c.bucket}/${key.split('/').map(enc).join('/')}`);
+  const url = objUrl(c, key);
   for (const [k, v] of Object.entries(o.query ?? {})) url.searchParams.set(k, v);
 
   const corpo = o.body ?? Buffer.alloc(0);
@@ -112,7 +122,7 @@ export async function putFile(key: string, caminho: string, contentType = 'appli
   if (bytes > MAX_PUT) throw new Error(`arquivo de ${(bytes / 1024 ** 3).toFixed(1)} GiB passa do limite de 5 GiB por envio`);
 
   const c = conf();
-  const url = new URL(`${c.endpoint}/${c.bucket}/${key.split('/').map(enc).join('/')}`);
+  const url = objUrl(c, key);
   const hash = await sha256Arquivo(caminho); // o S3 exige o hash do corpo antes do envio
   const headers = assinar('PUT', url, hash, { 'content-type': contentType });
 
@@ -148,7 +158,7 @@ export async function existe(key: string): Promise<boolean> {
 /** URL pré-assinada de leitura, para servir capa e prévia no painel. */
 export function presignGet(key: string, ttlSec = 900): string {
   const c = conf();
-  const url = new URL(`${c.endpoint}/${c.bucket}/${key.split('/').map(enc).join('/')}`);
+  const url = objUrl(c, key);
   url.searchParams.set('X-Amz-Algorithm', 'AWS4-HMAC-SHA256');
   url.searchParams.set('X-Amz-Expires', String(Math.min(604800, ttlSec)));
 

@@ -183,3 +183,10 @@ Pontos de atenção: a política de `slots.ts` (3 horários fixos, máx. 2/dia, 
 - Rotas: `GET /canais/:canal/videos`, `POST /canais/:canal/videos/:video/render|publicar`, `PATCH .../programacao`, `POST /videos/:video/render|aprovar|publicar`, `GET /saude`, `GET /eventos` (SSE, `?canal=`), `POST /tokens`, `DELETE /tokens/:id`, `POST /bootstrap`.
 - Primeiro admin: `POST /api/v1/bootstrap` com header `x-bootstrap-secret` (valor de `FABRICA_BOOTSTRAP_SECRET` nas variáveis do `office3d`) e corpo `{"label":"meu admin"}`. A resposta traz o token uma vez só. Depois disso o bootstrap responde 409.
 - O corpo das requisições é limitado a 1 MB. O render ainda enfileira `args: []` (falta o montador do comando ffmpeg).
+
+## Montador do ffmpeg
+
+- `server/factory/ffmpeg-args.ts`: imagens em sequência com zoom lento (curva `zoom` do template, alternando aproximar/afastar), narração com `loudnorm` no alvo `loudnessLufs`, trilha opcional (`musicBed`, em volume baixo, em loop) e saída 1920x1080 a 30 fps (H.264 + AAC), duração = a da narração.
+- O job pode ser enfileirado com `args: []`: o worker monta o comando na hora (assets do vídeo + template), grava em `render_jobs.args` e usa o mesmo nas novas tentativas. Sem áudio de narração, ou sem como medir a duração (ffprobe, ou `videos.duration_sec`), o job falha com a mensagem do motivo.
+- As entradas vão como `storage:<chave>` e viram URL assinada só na hora de rodar; o manifest não depende de URL que expira.
+- Ainda não tem: legendas (falta o texto com tempo), CTA e aplicar `font` do template.

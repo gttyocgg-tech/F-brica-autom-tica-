@@ -12,6 +12,7 @@ import { assertBudget, BudgetExceeded } from './budget.ts';
 import { verifyManifest, writeManifest } from './manifest.ts';
 import { assertAssetsApproved } from './preflight.ts';
 import { renderParaStorage } from './render-r2.ts';
+import { montarArgs } from './ffmpeg-args.ts';
 
 const ESTIMATED_OUTPUT = 120 * 1024 * 1024; // ~2 Mbps * 8 min
 
@@ -34,6 +35,13 @@ export async function enqueue(job: { videoId: string; templateId: string; voiceP
     [job.videoId, job.templateId, job.voiceProfileId, JSON.stringify(job.args), String(job.seed ?? 0)],
   );
   return rows[0].id;
+}
+
+/** O `-t` final dos args é a duração do vídeo (em ms), usada para o progresso. */
+function duracaoDosArgs(args: string[]): number | undefined {
+  const i = args.lastIndexOf('-t');
+  const n = i >= 0 ? Number(args[i + 1]) : NaN;
+  return Number.isFinite(n) && n > 0 ? n * 1000 : undefined;
 }
 
 const WORKER = `${hostname()}:${process.pid}`;
@@ -86,6 +94,12 @@ export async function processOne(): Promise<boolean> {
     await assertAssetsApproved(job.video_id);
     await assertDisk(ESTIMATED_OUTPUT);
 
+    // job sem comando (enfileirado pela API): monta a partir do template e dos assets e grava, para as tentativas seguintes usarem o mesmo
+    if (!job.args.length) {
+      job.args = await montarArgs(job.video_id, job.template_id, ctx.duration_sec);
+      await pool.query(`UPDATE render_jobs SET args = $2::jsonb WHERE id = $1`, [job.id, JSON.stringify(job.args)]);
+    }
+
     // o manifest nasce na primeira tentativa; nas seguintes confere que nada mudou
     if (job.attempts > 0) await verifyManifest(job.id, true);
     const { rows: assets } = await pool.query<{ role: string; content_hash: string }>(
@@ -100,7 +114,7 @@ export async function processOne(): Promise<boolean> {
     let ultimo = 0;
     let ultimoCusto = 0;
     const saida = await renderParaStorage(job.id, job.video_id, job.args, {
-      totalMs: ctx.duration_sec ? ctx.duration_sec * 1000 : undefined,
+      totalMs: duracaoDosArgs(job.args) ?? (ctx.duration_sec ? ctx.duration_sec * 1000 : undefined),
       signal: ac.signal,
       onProgress: (p) => {
         if (p - ultimo >= 5) {

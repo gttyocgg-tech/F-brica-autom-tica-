@@ -9,6 +9,7 @@ import { pool } from './db.ts';
 import { putFile, presignGet } from './s3.ts';
 import { trackObject, promoteFinal } from './lifecycle.ts';
 import { recordCost } from './cost.ts';
+import { resolverEntradas } from './ffmpeg-args.ts';
 
 export interface SaidaRender { key: string; bytes: number; sha256: string; url: string }
 
@@ -75,7 +76,7 @@ export async function renderParaStorage(
   const inicio = Date.now();
 
   try {
-    await runFfmpeg(args, local, o);
+    await runFfmpeg(resolverEntradas(args), local, o);
 
     const bytes = statSync(local).size;
     if (bytes < MIN_BYTES) throw new Error(`saida suspeita: ${bytes} bytes`);

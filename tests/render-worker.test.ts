@@ -91,6 +91,14 @@ describe.skipIf(!DB || !TEM_FFMPEG)('worker de render', () => {
     expect((await state(c.video)).state).toBe('render');
   });
 
+  it('job sem comando: tenta montar a partir dos assets; sem áudio, falha com mensagem clara', async () => {
+    const c = await cenario({ args: [], max: 1 });
+    await processOne();
+    const j = await job(c.job);
+    expect(j.status).toBe('failed');
+    expect(j.last_error).toMatch(/audio de narracao/);
+  });
+
   it('esgotou as tentativas: job falha de vez e o vídeo vira falhou', async () => {
     const c = await cenario({ args: ['-i', '/nao/existe.mp4'], max: 1 });
     await processOne();

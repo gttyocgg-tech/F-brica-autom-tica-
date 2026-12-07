@@ -193,6 +193,18 @@ export const f = {
     typeof v === 'string' && !Number.isNaN(Date.parse(v)) ? good(new Date(v).toISOString()) : fail('data ISO 8601'),
   uuid: (): Field<string> => (v) =>
     typeof v === 'string' && /^[0-9a-f-]{36}$/i.test(v) ? good(v) : fail('uuid'),
+  /** Aceita "a, b, c" ou ["a","b","c"]. Normaliza para lista limpa. */
+  tags: (max = 30, tam = 30): Field<string[]> => (v) => {
+    let bruto: unknown[];
+    if (typeof v === 'string') bruto = v.split(',');
+    else if (Array.isArray(v)) bruto = v;
+    else return fail('lista ou texto separado por virgula');
+    const limpo = bruto.map((x) => (typeof x === 'string' ? x.trim().toLowerCase() : '')).filter(Boolean);
+    if (limpo.length > max) return fail(`maximo ${max} tags`);
+    if (limpo.some((t) => t.length > tam)) return fail(`tag acima de ${tam} chars`);
+    if (new Set(limpo).size !== limpo.length) return fail('tag repetida');
+    return good(limpo);
+  },
   oneOf: <T extends string>(...opts: T[]): Field<T> => (v) =>
     typeof v === 'string' && (opts as string[]).includes(v) ? good(v as T) : fail(`um de ${opts.join(', ')}`),
 };

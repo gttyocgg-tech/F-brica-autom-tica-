@@ -32,14 +32,14 @@ export async function auditarComJuiz(videoId: string, canal: string, fonte: stri
   return { ...a, comentarios: mantidos, falsos: j.saida!.falsos_positivos };
 }
 
-export async function ciclo(videoId: string, canal: string, fonte: string, roteiroInicial: string): Promise<Veredicto> {
+export async function ciclo(videoId: string, canal: string, fonte: string, roteiroInicial: string, llm?: Llm): Promise<Veredicto> {
   let roteiro = roteiroInicial;
   const limite = await numero('agente_rodadas', 3);
   const notaMin = await numero('agente_nota_minima', 8.5);
   const tolFalso = await numero('agente_tolerancia_falso', 0.25);
 
   for (let rodada = 1; rodada <= limite; rodada++) {
-    const r = await auditarComJuiz(videoId, canal, fonte, roteiro);
+    const r = await auditarComJuiz(videoId, canal, fonte, roteiro, llm);
     const graves = r.comentarios.filter((c) => c.gravidade === 'grave');
     const taxaFalso = r.comentarios.length ? r.falsos / r.comentarios.length : 0;
     const confiavel = taxaFalso <= tolFalso;
@@ -69,7 +69,7 @@ export async function ciclo(videoId: string, canal: string, fonte: string, rotei
     ].join('\n');
 
     const novo = await executar<{ texto: string; score: number }>(
-      'roteirista', { fonte, roteiro, correcoes: pedido }, CONTRATO_ROTEIRO, { videoId, canal });
+      'roteirista', { fonte, roteiro, correcoes: pedido }, CONTRATO_ROTEIRO, { videoId, canal, llm });
     roteiro = novo.saida!.texto;
 
     await pool.query(

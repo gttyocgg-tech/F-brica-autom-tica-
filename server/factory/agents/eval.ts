@@ -5,7 +5,7 @@ export interface ResultadoEval { agente: string; casos: number; acertos: number;
 
 export async function avaliar(agente: string): Promise<ResultadoEval> {
   const { rows } = await pool.query<{ id: string; entrada: unknown; esperado: { campo: string; valor: unknown }; criterio: string }>(
-    `SELECT id, entrada, esperado, criterio FROM casos_ouro WHERE agente = $1`, [agente]);
+    `SELECT id, entrada, esperado, criterio FROM casos_ouro WHERE agente = $1 AND ativo`, [agente]);
 
   let acertos = 0;
   const falhas: string[] = [];
@@ -23,5 +23,6 @@ export async function avaliar(agente: string): Promise<ResultadoEval> {
     } catch (e) { falhas.push(`${c.id}: ${(e as Error).message}`); }
   }
 
+  await pool.query(`UPDATE casos_ouro SET rodado_em = now() WHERE agente = $1 AND ativo`, [agente]);
   return { agente, casos: rows.length, acertos, taxa: rows.length ? acertos / rows.length : 0, falhas };
 }

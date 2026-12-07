@@ -28,6 +28,7 @@ async function novoVideo(opts: { registrar?: boolean; comHash?: boolean } = {}) 
   key = `render/${videoId}/j.mp4`;
   sha = `sha-${crypto.randomUUID()}`;
   await pool.query(`INSERT INTO compliance_runs (video_id, passed, checks) VALUES ($1,true,'[]')`, [videoId]);
+  await pool.query(`UPDATE videos SET metadata_ok = true WHERE id = $1`, [videoId]);
   await pool.query(`INSERT INTO channel_projects (channel_id, project_id) SELECT $1, id FROM oauth_projects LIMIT 1`, [c[0].id]);
   if (registrar) {
     await pool.query(`INSERT INTO storage_objects (key, video_id, tier, bytes, sha256, delete_after)

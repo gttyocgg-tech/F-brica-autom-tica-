@@ -31,6 +31,7 @@ beforeEach(async () => {
   );
   videoId = v[0].id;
   await pool.query(`INSERT INTO compliance_runs (video_id, passed, checks) VALUES ($1,true,'[]')`, [videoId]);
+  await pool.query(`UPDATE videos SET metadata_ok = true WHERE id = $1`, [videoId]);
 });
 
 describe.skipIf(!DB)('idempotência por hash', () => {

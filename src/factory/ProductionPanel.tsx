@@ -9,6 +9,7 @@ const btnCls = 'rounded-md border border-brand/60 bg-brand/10 px-3 py-1.5 text-x
 function descreve(acao: PAcao, r: Record<string, unknown>): string {
   if (acao === 'roteiro') return 'Roteiro escrito. Agora toque em "Produzir vídeo".';
   if (acao === 'produzir') return 'Pronto, comecei a produzir. Acompanhe aqui.';
+  if (acao === 'metadados') return `Título, descrição e tags prontos${typeof r.titulo === 'string' ? `: "${r.titulo}"` : ''}. Agora pode aprovar.`;
   if (acao === 'aprovar') return 'Vídeo aprovado.';
   if (acao === 'publicar') return 'Publicado.';
   const falhas = (r.falhas as { id: string; detalhe: string | null }[] | undefined) ?? [];

@@ -5,7 +5,9 @@ Julga por: demanda de busca real, espaco vazio nos concorrentes, potencial de ca
 duracao sustentavel entre 6 e 10 minutos, e risco de claim de imagem.
 Reprova tema que: ja foi feito pelo mesmo canal nos ultimos 90 dias, depende de
 imagem licenciada dificil, ou nao tem angulo alem do obvio.
-Sempre entrega 3 angulos distintos para o mesmo tema e diz qual escolheria e por que.`,
+Sempre entrega 3 angulos distintos para o mesmo tema e diz qual escolheria e por que.
+Sempre devolve "nicho" em 1 a 3 palavras, reutilizando o vocabulario dos nichos ja existentes no canal quando houver.
+E "palavra_chave": o termo exato que deve abrir o titulo, em 1 a 3 palavras, sem preposicao.`,
 
   roteirista: `
 Voce escreve roteiro de narracao para slideshow. Cada frase precisa de causa,

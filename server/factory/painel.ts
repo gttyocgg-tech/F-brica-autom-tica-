@@ -11,6 +11,7 @@ import { activeTemplate, publishTemplate, type TemplateSpec } from './templates.
 import { produzir, aprovar, publicar } from './routes-rules.ts';
 import { auditar } from './gates.ts';
 import { runOriginality } from './originality.ts';
+import { metadadosRota } from './routes-agentes.ts';
 import type { Auth, Reply } from './http-kit.ts';
 
 export interface Resp { status: number; body: unknown }
@@ -89,8 +90,8 @@ export async function criarVideo(b: Record<string, unknown>): Promise<Resp> {
   return { status: 201, body: { id } };
 }
 
-export type Acao = 'produzir' | 'auditar' | 'aprovar' | 'publicar';
-export const ACOES: Acao[] = ['produzir', 'auditar', 'aprovar', 'publicar'];
+export type Acao = 'produzir' | 'auditar' | 'metadados' | 'aprovar' | 'publicar';
+export const ACOES: Acao[] = ['produzir', 'auditar', 'metadados', 'aprovar', 'publicar'];
 
 export async function agir(videoId: string, acao: Acao): Promise<Resp> {
   if (!UUID.test(videoId)) return erro(404, 'NOT_FOUND', 'video inexistente');
@@ -98,6 +99,10 @@ export async function agir(videoId: string, acao: Acao): Promise<Resp> {
   if (!rows[0]) return erro(404, 'NOT_FOUND', 'video inexistente');
 
   if (acao === 'produzir') return dePrb(await produzir(videoId, ADMIN));
+  if (acao === 'metadados') {
+    const { rows: c } = await pool.query<{ channel_id: string }>(`SELECT channel_id FROM videos WHERE id = $1`, [videoId]);
+    return dePrb(await metadadosRota(c[0].channel_id, videoId, ADMIN));
+  }
   if (acao === 'aprovar') return dePrb(await aprovar(videoId, ADMIN));
   if (acao === 'publicar') return dePrb(await publicar(videoId, { body: {} }, ADMIN));
 

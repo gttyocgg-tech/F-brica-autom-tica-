@@ -76,6 +76,8 @@ describe.skipIf(!DB)('banco', () => {
     await pool.query(`INSERT INTO compliance_runs (video_id, passed, checks) VALUES ($1,false,'[]')`, [v]);
     await expect(assertPodeAprovar(v)).rejects.toMatchObject({ message: /compliance reprovado/ });
     await pool.query(`INSERT INTO compliance_runs (video_id, passed, checks) VALUES ($1,true,'[]')`, [v]);
+    await expect(assertPodeAprovar(v)).rejects.toMatchObject({ message: /metadados/ });
+    await pool.query(`UPDATE videos SET metadata_ok = true WHERE id = $1`, [v]);
     await expect(assertPodeAprovar(v)).resolves.toMatchObject({ id: v });
   });
 

@@ -33,6 +33,7 @@ describe.skipIf(!DB || !TEM_FFMPEG)('worker de render', () => {
       });
     });
     await new Promise<void>((r) => srv.listen(0, '127.0.0.1', r));
+    vi.stubEnv('RENDER_MIN_SEC', '0');
     vi.stubEnv('R2_ENDPOINT', `http://127.0.0.1:${(srv.address() as { port: number }).port}`);
     vi.stubEnv('R2_BUCKET', 'fabrica');
     vi.stubEnv('R2_ACCESS_KEY', 'AKIDEXAMPLE');

@@ -3,7 +3,7 @@
 //   GET  /api/painel/producao                 lista canais e vídeos com o andamento
 //   POST /api/painel/canais                   { nome, vozId }
 //   POST /api/painel/videos                   { canalId, titulo, roteiro, fonte? }
-//   POST /api/painel/videos/:id/(produzir|auditar|aprovar|publicar)
+//   POST /api/painel/videos/:id/(produzir|auditar|metadados|aprovar|publicar)
 // Sem DATABASE_URL: 503. Os módulos da fábrica só carregam na primeira chamada.
 // ============================================================
 import type { IncomingMessage, ServerResponse } from 'node:http';
@@ -89,7 +89,7 @@ export async function handlePainel(req: IncomingMessage, res: ServerResponse, pa
       const a = await carregarAgentes();
       return enviar(res, 200, await a.escreverRoteiro(decodeURIComponent(mr[1])));
     }
-    const m = /^\/api\/painel\/videos\/([^/]+)\/(produzir|auditar|aprovar|publicar)$/.exec(pathname);
+    const m = /^\/api\/painel\/videos\/([^/]+)\/(produzir|auditar|metadados|aprovar|publicar)$/.exec(pathname);
     if (m) {
       const r = await p.agir(decodeURIComponent(m[1]), m[2] as (typeof p.ACOES)[number]);
       return enviar(res, r.status, r.body);

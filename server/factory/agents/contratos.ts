@@ -3,6 +3,8 @@ import type { Campo } from './schema.ts';
 export const CONTRATO_PAUTA: Campo = {
   t: 'obj', campos: {
     tema: { t: 'str', min: 8, max: 120 },
+    nicho: { t: 'str', min: 3, max: 40 },
+    palavra_chave: { t: 'str', min: 3, max: 40 },
     angulos: { t: 'lista', de: { t: 'str', min: 15, max: 200 }, min: 3, max: 3 },
     escolhido: { t: 'int', min: 0, max: 2 },
     justificativa: { t: 'str', min: 40, max: 500 },
@@ -52,5 +54,16 @@ export const CONTRATO_JUIZ: Campo = {
       } },
     },
     falsos_positivos: { t: 'int', min: 0, max: 20 },
+  },
+};
+
+export const CONTRATO_PUBLICACAO: Campo = {
+  t: 'obj', campos: {
+    titulo: { t: 'str', min: 8, max: 62 },
+    descricao: { t: 'str', min: 200, max: 4800 },
+    tags: { t: 'lista', de: { t: 'str', min: 2, max: 30 }, min: 8, max: 15 },
+    capitulos: { t: 'lista', de: { t: 'str', min: 3, max: 60 }, min: 0, max: 20 },
+    score: { t: 'num', min: 0, max: 10 },
+    pendencias: { t: 'lista', de: { t: 'str' }, max: 5 },
   },
 };

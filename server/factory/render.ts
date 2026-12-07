@@ -2,6 +2,7 @@
 // server/factory/render.ts — fila de render: ffmpeg -> disco efêmero -> storage
 // `args` do job NÃO inclui o arquivo de saída (renderParaStorage acrescenta).
 // ============================================================
+import { gerarParaVideo } from './capitulos.ts';
 import { hostname } from 'node:os';
 import { pool } from './db.ts';
 import { killSwitchOn } from './settings.ts';
@@ -137,7 +138,12 @@ export async function processOne(): Promise<boolean> {
       [job.id, saida.key],
     );
     // renderParaStorage já gravou videos.rendered_key; aqui o vídeo segue para a auditoria
-    await pool.query(`UPDATE videos SET state = 'auditoria' WHERE id = $1 AND state IN ('render','assets','roteiro','falhou')`, [job.video_id]);
+    // a duração medida entra junto com a mudança de estado: nunca há vídeo em 'auditoria' sem duration_sec
+    await pool.query(
+      `UPDATE videos SET duration_sec = $2, metadata_ok = false,
+              state = CASE WHEN state IN ('render','assets','roteiro','falhou') THEN 'auditoria' ELSE state END
+        WHERE id = $1`, [job.video_id, saida.duracao]);
+    await gerarParaVideo(job.video_id).catch((e) => console.error(`[render] capitulos: ${(e as Error).message}`));
     await recordCost(job.video_id, ctx.channel_id, 'storage_gb_day', saida.bytes / 1024 ** 3);
     return true;
   } catch (e) {

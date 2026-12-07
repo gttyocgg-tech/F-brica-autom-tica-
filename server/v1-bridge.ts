@@ -18,7 +18,7 @@ let carregado: Promise<{ rotas: Rotas; despachar: typeof import('./factory/dispa
 
 function carregar() {
   carregado ??= (async () => {
-    const [d, v1, rr, tk, ev, cors, health] = await Promise.all([
+    const [d, v1, rr, tk, ev, cors, health, ag, pa] = await Promise.all([
       import('./factory/dispatch-v1.ts'),
       import('./factory/routes-v1.ts'),
       import('./factory/routes-rules.ts'),
@@ -26,6 +26,8 @@ function carregar() {
       import('./factory/routes-events.ts'),
       import('./factory/cors.ts'),
       import('./factory/health.ts'),
+      import('./factory/routes-agentes.ts'),
+      import('./factory/routes-pauta.ts'),
     ]);
     const C = '/api/v1/canais/:canal/videos';
     const rotas: Rotas = [
@@ -42,6 +44,21 @@ function carregar() {
       { metodo: 'GET', padrao: '/api/v1/jobs/:id', escopo: 'read', classe: 'leitura', handler: (p, _c, a) => rr.verJob(p.id, a) },
       { metodo: 'POST', padrao: '/api/v1/videos/:video/aprovar', escopo: 'write', classe: 'render', handler: (p, _c, a) => rr.aprovar(p.video, a) },
       { metodo: 'POST', padrao: '/api/v1/videos/:video/publicar', escopo: 'publish', classe: 'publicacao', handler: (p, c, a) => rr.publicar(p.video, c, a) },
+      // agentes de IA: auditoria, metadados, casos de ouro, avaliação e regras aprendidas
+      { metodo: 'POST', padrao: `${C}/:video/auditar`, escopo: 'write', classe: 'render', handler: (p, _c, a) => ag.auditarRota(p.canal, p.video, a) },
+      { metodo: 'POST', padrao: `${C}/:video/metadados`, escopo: 'write', classe: 'render', handler: (p, _c, a) => ag.metadadosRota(p.canal, p.video, a) },
+      { metodo: 'GET', padrao: `${C}/:video/metadados`, escopo: 'read', classe: 'leitura', handler: (p, _c, a) => ag.verMetadados(p.canal, p.video, a) },
+      { metodo: 'GET', padrao: '/api/v1/canais/:canal/regras', escopo: 'read', classe: 'leitura', handler: (p, c, a) => ag.regrasDoCanal(p.canal, c, a) },
+      { metodo: 'POST', padrao: '/api/v1/canais/:canal/regras', escopo: 'write', classe: 'leitura', handler: (p, c, a) => ag.criarRegra(p.canal, c, a) },
+      { metodo: 'PATCH', padrao: '/api/v1/regras/:id', escopo: 'admin', classe: 'admin', handler: (p, c) => ag.alternarRegra(p.id, c) },
+      { metodo: 'GET', padrao: '/api/v1/casos', escopo: 'admin', classe: 'admin', handler: (_p, c) => ag.listarCasos(c) },
+      { metodo: 'POST', padrao: '/api/v1/casos', escopo: 'admin', classe: 'admin', handler: (_p, c) => ag.criarCaso(c) },
+      { metodo: 'DELETE', padrao: '/api/v1/casos/:id', escopo: 'admin', classe: 'admin', handler: (p) => ag.removerCaso(p.id) },
+      { metodo: 'GET', padrao: '/api/v1/agentes', escopo: 'admin', classe: 'leitura', handler: () => ag.listarAgentes() },
+      { metodo: 'POST', padrao: '/api/v1/agentes/:agente/avaliar', escopo: 'admin', classe: 'admin', handler: (p) => ag.rodarEval(p.agente) },
+      { metodo: 'GET', padrao: '/api/v1/agentes/:agente/evals', escopo: 'admin', classe: 'leitura', handler: (p) => ag.historicoEval(p.agente) },
+      { metodo: 'POST', padrao: '/api/v1/canais/:canal/pauta', escopo: 'write', classe: 'render', handler: (p, c, a) => pa.criarPauta(p.canal, c, a) },
+      { metodo: 'PATCH', padrao: `${C}/:video/editar`, escopo: 'write', classe: 'leitura', handler: (p, c, a) => pa.editarVideo(p.canal, p.video, c, a) },
       { metodo: 'GET', padrao: '/api/v1/saude', escopo: 'read', classe: 'leitura', handler: async () => {
         const h = await health.health();
         return { status: h.status, contentType: 'application/json', body: h.corpo };

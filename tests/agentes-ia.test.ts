@@ -14,7 +14,7 @@ import { executar } from '../server/factory/agents/base.ts';
 import { aprender, regrasAtivas } from '../server/factory/agents/memory.ts';
 import { auditarComJuiz } from '../server/factory/agents/auditoria.ts';
 
-const pauta = { tema: 'A queda de Constantinopla', angulos: ['canhao de Urbano', 'rota do comercio', 'a ultima muralha'], escolhido: 0, justificativa: 'Demanda alta de busca e poucos concorrentes recentes no tema.', risco: 'baixo', pendencias: [] };
+const pauta = { tema: 'A queda de Constantinopla', nicho: 'historia', palavra_chave: 'Constantinopla', angulos: ['canhao de Urbano', 'rota do comercio', 'a ultima muralha'], escolhido: 0, justificativa: 'Demanda alta de busca e poucos concorrentes recentes no tema.', risco: 'baixo', pendencias: [] };
 
 describe('schema e prompt', () => {
   it('aceita contrato válido e aponta o caminho do erro', () => {

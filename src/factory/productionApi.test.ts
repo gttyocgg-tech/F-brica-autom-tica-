@@ -24,7 +24,7 @@ describe('botões por estado', () => {
   });
   it('auditoria, revisão, aprovado', () => {
     expect(acoes(v({ estado: 'auditoria' }))).toEqual(['auditar']);
-    expect(acoes(v({ estado: 'revisao' }))).toEqual(['auditar', 'aprovar']);
+    expect(acoes(v({ estado: 'revisao' }))).toEqual(['auditar', 'metadados', 'aprovar']);
     expect(acoes(v({ estado: 'aprovado' }))).toEqual(['publicar']);
     expect(acoes(v({ estado: 'publicado' }))).toEqual([]);
   });

@@ -77,6 +77,8 @@ export async function assertPodeAprovar(videoId: string, q: Q = poolQ): Promise<
   const aud = await q.query<{ passed: boolean }>(`SELECT passed FROM compliance_runs WHERE video_id = $1 ORDER BY created_at DESC LIMIT 1`, [videoId]);
   if (!aud.rows[0]) throw new RuleError('CONFLICT', 'video nunca auditado');
   if (!aud.rows[0].passed) throw new RuleError('CONFLICT', 'compliance reprovado');
+  const md = await q.query<{ metadata_ok: boolean }>(`SELECT metadata_ok FROM videos WHERE id = $1`, [videoId]);
+  if (!md.rows[0]?.metadata_ok) throw new RuleError('CONFLICT', 'metadados nao gerados (titulo, descricao e tags)');
 
   const graves = await q.query(`SELECT 1 FROM audit_issues WHERE video_id = $1 AND sev = 'grave' AND resolved_at IS NULL LIMIT 1`, [videoId]);
   if (graves.rowCount) throw new RuleError('CONFLICT', 'ha erro grave da auditoria em aberto');
@@ -118,6 +120,8 @@ export async function assertPodePublicar(videoId: string, q: Q = poolQ): Promise
 
   const c = await q.query<{ passed: boolean }>(`SELECT passed FROM compliance_runs WHERE video_id = $1 ORDER BY created_at DESC LIMIT 1`, [videoId]);
   if (!c.rows[0]?.passed) throw new RuleError('CONFLICT', 'compliance nao aprovado');
+  const md = await q.query<{ metadata_ok: boolean }>(`SELECT metadata_ok FROM videos WHERE id = $1`, [videoId]);
+  if (!md.rows[0]?.metadata_ok) throw new RuleError('CONFLICT', 'metadados nao aprovados');
   return v;
 }
 

@@ -242,3 +242,14 @@ Pontos de atenção: a política de `slots.ts` (3 horários fixos, máx. 2/dia, 
 - Ciclo de auditoria: Auditor comenta, Juiz descarta falsos positivos, Roteirista corrige (até 3 rodadas, nota mínima 8,5). Regras novas viram memória do canal.
 - Usa o mesmo modelo do chat (`llm.ts`: Claude ou Gemini conforme a chave configurada). Os agentes são semeados sozinhos na primeira chamada.
 - Ainda não ligado a botões do painel: é a base para o Roteirista/Auditor reais.
+
+## Auditoria por IA, metadados, pauta e capítulos (migrações 017–020)
+
+- `POST /canais/:c/videos/:v/auditar`: ciclo Auditor + Juiz + correção, depois originalidade e compliance → estado `revisao`.
+- `POST|GET /canais/:c/videos/:v/metadados`: o Publicador escreve título, descrição e tags; regras fixas validam (título 8–62 sem emoji/caixa alta, palavra-chave nas 5 primeiras, 3 parágrafos com fontes, 8–15 tags). Grava versão em `metadata_versions` e marca `metadata_ok`.
+- **Aprovar** exige `metadata_ok`; **publicar** exige `metadata_ok` e gera os metadados sozinho se faltarem.
+- Editar título, descrição ou tags derruba `metadata_ok` (gatilho). Normalização em massa usa `semInvalidar` / `fabrica.sem_invalidar` (ver `scripts/normalizar-titulos.mjs`).
+- `POST /canais/:c/pauta`: o Pauteiro devolve tema, nicho e palavra-chave; cria o vídeo em `pauta`. `PATCH /canais/:c/videos/:v/editar` edita título/descrição/tags/nicho.
+- Capítulos: calculados depois do render com a duração real (ffprobe). Vídeo com menos de 30 s é recusado (`RENDER_MIN_SEC`).
+- Casos de ouro (`/casos`), avaliação (`/agentes/:a/avaliar`, nota mínima 0,8), lista de agentes e regras aprendidas (`/canais/:c/regras`, `/regras/:id`).
+- Painel: botão "Gerar título e descrição" na revisão.

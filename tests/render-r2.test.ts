@@ -62,6 +62,7 @@ describe.skipIf(!DB || !TEM_FFMPEG)('renderParaStorage', () => {
     const porta = (srv.address() as { port: number }).port;
     vi.stubEnv('R2_ENDPOINT', `http://127.0.0.1:${porta}`);
     vi.stubEnv('R2_BUCKET', 'fabrica');
+    vi.stubEnv('RENDER_MIN_SEC', '0'); // os vídeos de teste têm 3 s
     vi.stubEnv('R2_ACCESS_KEY', 'AKIDEXAMPLE');
     vi.stubEnv('R2_SECRET_KEY', 'segredo-de-teste');
   });
@@ -76,6 +77,15 @@ describe.skipIf(!DB || !TEM_FFMPEG)('renderParaStorage', () => {
     await pool.end();
   });
 
+  it('recusa vídeo mais curto que o mínimo (30 s por padrão)', async () => {
+    vi.stubEnv('RENDER_MIN_SEC', '30');
+    try {
+      await expect(renderParaStorage(crypto.randomUUID(), await novoVideo(), ARGS_OK)).rejects.toThrow(/curto demais/);
+    } finally {
+      vi.stubEnv('RENDER_MIN_SEC', '0');
+    }
+  });
+
   it('renderiza, sobe, registra e apaga o temporário', async () => {
     const video = await novoVideo();
     const job = crypto.randomUUID();
@@ -84,6 +94,7 @@ describe.skipIf(!DB || !TEM_FFMPEG)('renderParaStorage', () => {
     expect(out.key).toBe(`render/${video}/${job}.mp4`);
     expect(out.bytes).toBeGreaterThan(10_000);
     expect(out.url).toContain('X-Amz-Signature=');
+    expect(out.duracao).toBe(3); // medida com ffprobe
 
     expect(vistos).toHaveLength(1);
     expect(vistos[0]).toMatchObject({ m: 'PUT', p: `/fabrica/${out.key}`, bytes: out.bytes, ct: 'video/mp4', len: String(out.bytes) });

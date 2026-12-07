@@ -29,3 +29,14 @@ export async function tx<T>(fn: (c: pg.PoolClient) => Promise<T>): Promise<T> {
     c.release();
   }
 }
+
+/**
+ * Roda fn com a invalidação de metadados suspensa.
+ * Use em normalização em massa: UPDATE de título em 500 vídeos derrubaria todo metadata_ok sem necessidade.
+ */
+export async function semInvalidar<T>(fn: (c: pg.PoolClient) => Promise<T>): Promise<T> {
+  return tx(async (c) => {
+    await c.query(`SELECT set_config('fabrica.sem_invalidar', '1', true)`);
+    return fn(c);
+  });
+}

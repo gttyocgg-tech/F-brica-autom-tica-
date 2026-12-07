@@ -10,6 +10,7 @@ import { emitir } from './routes-events.ts';
 import { narrarVideo, NarracaoError } from './narracao.ts';
 import { ilustrarVideo, ImagensError } from './imagens.ts';
 import { iniciarProducao, statusProducao } from './producao.ts';
+import { prepararMetadados } from './metadados.ts';
 
 interface Ctx { body: Record<string, unknown> }
 
@@ -44,8 +45,18 @@ export async function aprovar(video: string, auth?: Auth) {
   });
 }
 
+/** Se faltam metadados válidos, o Publicador gera antes de publicar. */
+async function garantirMetadados(video: string): Promise<void> {
+  const { rows } = await pool.query<{ metadata_ok: boolean; channel_id: string; state: string }>(
+    `SELECT metadata_ok, channel_id, state FROM videos WHERE id = $1`, [video]);
+  if (!rows[0] || rows[0].metadata_ok || rows[0].state !== 'aprovado') return; // o assert devolve o erro certo
+  const r = await prepararMetadados(video, rows[0].channel_id);
+  if (!r.ok) throw new RuleError('CONFLICT', `metadados reprovados: ${r.problemas.map((p) => `${p.campo} ${p.motivo}`).join('; ')}`);
+}
+
 export async function publicar(video: string, ctx: Ctx, auth?: Auth) {
   return guard(async () => {
+    await garantirMetadados(video);
     const v = await assertPodePublicar(video);
     checarCanal(v, auth);
     // sem filePath, publica o render que está no storage

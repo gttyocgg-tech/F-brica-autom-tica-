@@ -1,7 +1,8 @@
 // ============================================================
 // server/factory/render-r2.ts — ffmpeg -> temp -> storage -> apaga temp
 // ============================================================
-import { spawn } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
+import { promisify } from 'node:util';
 import { mkdtempSync, rmSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -11,7 +12,25 @@ import { trackObject, promoteFinal } from './lifecycle.ts';
 import { recordCost } from './cost.ts';
 import { resolverEntradas } from './ffmpeg-args.ts';
 
-export interface SaidaRender { key: string; bytes: number; sha256: string; url: string }
+export interface SaidaRender { key: string; bytes: number; sha256: string; url: string; duracao: number }
+
+const exec = promisify(execFile);
+
+/** Menor duração aceita, em segundos (RENDER_MIN_SEC; padrão 30). */
+const minSegundos = (): number => {
+  const n = Number(process.env.RENDER_MIN_SEC);
+  return process.env.RENDER_MIN_SEC !== undefined && Number.isFinite(n) ? n : 30;
+};
+
+/** Duração real em segundos. Falha alto: sem ela, capítulo e progresso quebram. */
+async function duracaoReal(arquivo: string): Promise<number> {
+  const { stdout } = await exec('ffprobe', [
+    '-v', 'error', '-show_entries', 'format=duration', '-of', 'default=noprint_wrappers=1:nokey=1', arquivo,
+  ], { timeout: 15_000 });
+  const d = Number(stdout.trim());
+  if (!Number.isFinite(d) || d <= 0) throw new Error(`duracao invalida: ${stdout.trim()}`);
+  return Math.round(d);
+}
 
 /** Saída menor que isto quase certamente é um arquivo quebrado. */
 const MIN_BYTES = 10_000;
@@ -80,6 +99,8 @@ export async function renderParaStorage(
 
     const bytes = statSync(local).size;
     if (bytes < MIN_BYTES) throw new Error(`saida suspeita: ${bytes} bytes`);
+    const duracao = await duracaoReal(local);
+    if (duracao < minSegundos()) throw new Error(`video curto demais: ${duracao}s`);
 
     const key = `${prefixo}/${videoId}/${jobId}.mp4`;
     const { sha256 } = await putFile(key, local, 'video/mp4');
@@ -87,7 +108,7 @@ export async function renderParaStorage(
     await pool.query(`UPDATE videos SET rendered_key = $2 WHERE id = $1`, [videoId, key]);
     await recordCost(videoId, null, 'cpu_min', (Date.now() - inicio) / 60_000);
 
-    return { key, bytes, sha256, url: presignGet(key, 3600) };
+    return { key, bytes, sha256, duracao, url: presignGet(key, 3600) };
   } finally {
     // some a pasta temporária inteira, mesmo se o render ou o envio falharem
     rmSync(tmp, { recursive: true, force: true });

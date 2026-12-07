@@ -92,6 +92,12 @@ CREATE TABLE compliance_runs (
 );
 
 -- 6: slots (colisão resolvida no banco) ---------------------
+-- O Postgres não aceita "timestamptz - interval" direto no índice (não é IMMUTABLE).
+-- Com minutos fixos o resultado é sempre o mesmo, então a função pode ser marcada IMMUTABLE.
+CREATE FUNCTION slot_range(t timestamptz) RETURNS tstzrange
+  LANGUAGE sql IMMUTABLE PARALLEL SAFE
+  AS $$ SELECT tstzrange(t - interval '30 min', t + interval '30 min') $$;
+
 CREATE TABLE video_schedule (
   video_id      uuid PRIMARY KEY,
   channel_id    uuid NOT NULL,
@@ -102,7 +108,7 @@ CREATE TABLE video_schedule (
   created_at    timestamptz NOT NULL DEFAULT now(),
   EXCLUDE USING gist (
     channel_id WITH =,
-    tstzrange(publish_at - interval '30 min', publish_at + interval '30 min') WITH &&
+    slot_range(publish_at) WITH &&
   )
 );
 CREATE INDEX video_schedule_upload_idx ON video_schedule (upload_at);

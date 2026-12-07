@@ -7,6 +7,12 @@ import { pool } from './db.ts';
 import { killSwitchOn } from './settings.ts';
 import { recordCost } from './cost.ts';
 import { assertVoiceMatches } from './voices.ts';
+import { assertDisk } from './disk.ts';
+import { assertBudget, BudgetExceeded } from './budget.ts';
+import { verifyManifest } from './manifest.ts';
+import { assertAssetsApproved } from './preflight.ts';
+
+const ESTIMATED_OUTPUT = 120 * 1024 * 1024; // ~2 Mbps * 8 min
 
 export interface Job {
   id: string;
@@ -54,11 +60,18 @@ export async function reapStale(minutes = 20) {
   );
 }
 
-export function runFfmpeg(job: Job, onProgress: (p: number) => void): Promise<void> {
+export function runFfmpeg(job: Job, onProgress: (p: number) => void, signal?: AbortSignal): Promise<void> {
   return new Promise((resolve, reject) => {
     const proc = spawn('ffmpeg', ['-hide_banner', '-nostdin', '-progress', 'pipe:1', ...job.args], {
       stdio: ['ignore', 'pipe', 'pipe'],
     });
+    // cancelamento (ex.: teto de custo): mata o ffmpeg e falha com o motivo
+    const onAbort = () => {
+      proc.kill('SIGTERM');
+      reject(signal?.reason);
+    };
+    if (signal?.aborted) onAbort();
+    else signal?.addEventListener('abort', onAbort, { once: true });
     let stderr = '';
     proc.stderr.on('data', (b) => {
       stderr = (stderr + b).slice(-4000);
@@ -69,7 +82,11 @@ export function runFfmpeg(job: Job, onProgress: (p: number) => void): Promise<vo
       if (m && total) onProgress(Math.min(100, (Number(m[1]) / Number(total[1])) * 100));
     });
     proc.on('error', reject);
-    proc.on('close', (code) => (code === 0 ? resolve() : reject(new Error(`ffmpeg ${code}: ${stderr.slice(-600)}`))));
+    proc.on('close', (code) => {
+      signal?.removeEventListener('abort', onAbort);
+      if (code === 0) resolve();
+      else reject(new Error(`ffmpeg ${code}: ${stderr.slice(-600)}`));
+    });
   });
 }
 
@@ -80,26 +97,45 @@ export async function processOne(): Promise<boolean> {
 
   const started = Date.now();
   try {
+    await assertBudget(job.video_id);
+    await assertAssetsApproved(job.video_id);
+    await assertDisk(ESTIMATED_OUTPUT);
+    if (job.attempts > 0) await verifyManifest(job.id, true);
     await assertVoiceMatches((await pool.query<{ channel_id: string }>(`SELECT channel_id FROM videos WHERE id = $1`, [job.video_id])).rows[0].channel_id, job.voice_profile_id);
 
     let last = 0;
-    await runFfmpeg(job, (p) => {
-      if (p - last >= 5) {
-        last = p;
-        void pool.query(`UPDATE render_jobs SET progress = $2, updated_at = now() WHERE id = $1`, [job.id, p]);
-      }
-    });
+    let lastBudget = 0;
+    const abort = new AbortController();
+    await runFfmpeg(
+      job,
+      (p) => {
+        if (p - last >= 5) {
+          last = p;
+          void pool.query(`UPDATE render_jobs SET progress = $2, updated_at = now() WHERE id = $1`, [job.id, p]);
+        }
+        // a cada 10%: se o custo passou do teto, cancela o render
+        if (p - lastBudget >= 10) {
+          lastBudget = p;
+          void assertBudget(job.video_id).catch((e: unknown) => {
+            if (e instanceof BudgetExceeded) abort.abort(e);
+          });
+        }
+      },
+      abort.signal,
+    );
 
     await pool.query(`UPDATE render_jobs SET status = 'done', progress = 100, updated_at = now() WHERE id = $1`, [job.id]);
     await recordCost(job.video_id, null, 'cpu_min', (Date.now() - started) / 60_000);
     return true;
   } catch (e) {
     const attempts = job.attempts + 1;
-    const final = attempts >= job.max_attempts;
+    // estourou o teto de custo: cancela de vez, não volta para a fila
+    const canceled = e instanceof BudgetExceeded;
+    const final = canceled || attempts >= job.max_attempts;
     await pool.query(
       `UPDATE render_jobs SET status = $2, attempts = $3, last_error = $4, updated_at = now(),
               locked_at = NULL, locked_by = NULL WHERE id = $1`,
-      [job.id, final ? 'failed' : 'queued', attempts, (e as Error).message.slice(0, 1000)],
+      [job.id, canceled ? 'canceled' : final ? 'failed' : 'queued', attempts, (e as Error).message.slice(0, 1000)],
     );
     return true;
   }

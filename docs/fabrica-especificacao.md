@@ -78,3 +78,16 @@ Estado: **parte visual feita em modo demo (simulado)**. O servidor de agentes ai
 5. Animação do Mordomo varrendo.
 6. Corrigir o chão que pisca no celular e remover as chaves `?dbg`.
 7. Dockerfile com ffmpeg e Python.
+
+## Módulos da fábrica — segunda leva (inativos até ligar o Postgres)
+
+Ficam em `server/factory/` e **não** são carregados pelo servidor do painel. Precisam de `DATABASE_URL`, `ffmpeg`, `pg_dump` e `BACKUP_KEY` (opcional `R2_*`). Migrações: `DATABASE_URL=... node scripts/migrate.mjs` (000 a 004).
+
+- **Originalidade** (`originality.ts`): compara roteiro × fonte por 4-gramas; reprovado devolve um brief de reescrita.
+- **Retenção** (`retention.ts`): quedas de audiência viram alvos de edição.
+- **Multi-projeto OAuth** (`projects.ts`, `quota.ts`): cota por projeto Google, reserva com `FOR UPDATE`, PKCE; segredos via `secrets.ts` (cofre).
+- **Guardas**: `locks.ts` (trava por canal), `budget.ts` (teto de custo cancela o render), `disk.ts`, `lifecycle.ts` (armazenamento por camada), `manifest.ts` (hash estável + re-render com mesma semente), `preflight.ts` (ffprobe), `cta.ts`, `voiceClone.ts` (com registro de consentimento), `competition.ts`, `gates.ts`, `health.ts`.
+- **Crons**: `index.ts` → `startCrons()`.
+- Testes de banco: `TEST_DATABASE_URL=... npx vitest run tests/factory-db.test.ts`.
+
+Pontos de atenção: a política de `slots.ts` (3 horários fixos, máx. 2/dia, 180 min) é mais rígida que a do painel (30 min); `competition.gaps()` compara `script_simhash` com `topic_key` (provavelmente nunca marca "coberto").

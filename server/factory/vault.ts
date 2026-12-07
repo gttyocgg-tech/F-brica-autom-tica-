@@ -43,8 +43,12 @@ interface Stored {
   data: string;
   final: string;
   at: number;
+  /** Validade (ms desde 1970). Sem valor = não expira. */
+  exp?: number;
 }
 
+/** Prefixos de uso interno dos agentes (nunca aparecem na lista de chaves do painel). */
+const INTERNAL = ['yt-', 's-'];
 const ID_RE = /^[a-z0-9][a-z0-9-]{0,39}$/;
 const MAX_VALUE = 4096;
 
@@ -77,7 +81,7 @@ export class KeyVault {
   private nameOf(id: string, given?: string): string {
     const known = KEY_SERVICES.find((s) => s.id === id);
     if (known) return known.nome;
-    if (!id.startsWith('outra-') && !id.startsWith('yt-')) throw new FactoryError('bad_request', 'serviço desconhecido');
+    if (!id.startsWith('outra-') && !INTERNAL.some((p) => id.startsWith(p))) throw new FactoryError('bad_request', 'serviço desconhecido');
     return (given ?? '').trim().slice(0, 40) || id.slice(6);
   }
 
@@ -88,7 +92,7 @@ export class KeyVault {
       return { id: s.id, nome: s.nome, externa: !!s.externa, definida: !!st, final: st?.final, atualizadaEm: st?.at };
     });
     for (const [id, st] of Object.entries(data)) {
-      if (!id.startsWith('yt-') && !KEY_SERVICES.some((s) => s.id === id)) out.push({ id, nome: st.nome, externa: false, definida: true, final: st.final, atualizadaEm: st.at });
+      if (!INTERNAL.some((p) => id.startsWith(p)) && !KEY_SERVICES.some((s) => s.id === id)) out.push({ id, nome: st.nome, externa: false, definida: true, final: st.final, atualizadaEm: st.at });
     }
     return out;
   }
@@ -100,7 +104,7 @@ export class KeyVault {
       .map(([id, st]) => ({ id, nome: st.nome, at: st.at }));
   }
 
-  set(id: string, value: string, name?: string): KeyStatus {
+  set(id: string, value: string, name?: string, ttlSec?: number): KeyStatus {
     if (!ID_RE.test(id)) throw new FactoryError('bad_request', 'nome de serviço inválido');
     const nome = this.nameOf(id, name);
     const v = value.trim();
@@ -108,7 +112,7 @@ export class KeyVault {
     const iv = randomBytes(12);
     const c = createCipheriv('aes-256-gcm', this.key, iv);
     const enc = Buffer.concat([c.update(v, 'utf8'), c.final()]);
-    const st: Stored = { nome, iv: iv.toString('base64'), tag: c.getAuthTag().toString('base64'), data: enc.toString('base64'), final: v.slice(-4), at: this.now() };
+    const st: Stored = { nome, iv: iv.toString('base64'), tag: c.getAuthTag().toString('base64'), data: enc.toString('base64'), final: v.slice(-4), at: this.now(), ...(ttlSec ? { exp: this.now() + ttlSec * 1000 } : {}) };
     this.write({ ...this.read(), [id]: st });
     return { id, nome, externa: false, definida: true, final: st.final, atualizadaEm: st.at };
   }
@@ -124,6 +128,10 @@ export class KeyVault {
   get(id: string): string | null {
     const st = this.read()[id];
     if (!st) return null;
+    if (st.exp && st.exp <= this.now()) {
+      this.remove(id);
+      return null;
+    }
     try {
       const d = createDecipheriv('aes-256-gcm', this.key, Buffer.from(st.iv, 'base64'));
       d.setAuthTag(Buffer.from(st.tag, 'base64'));

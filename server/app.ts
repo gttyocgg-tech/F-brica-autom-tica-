@@ -42,6 +42,7 @@ import {
 import { createStaticHandler } from './core/static.ts';
 import { handleFactory } from './factory/http.ts';
 import { FactoryStore } from './factory/store.ts';
+import { initSecrets } from './factory/secrets.ts';
 import { KeyVault } from './factory/vault.ts';
 import { YouTubeAccounts } from './factory/youtube.ts';
 import { createWsHub, rejectUpgrade } from './core/ws-hub.ts';
@@ -205,6 +206,7 @@ export async function startServer(opts: StartServerOptions): Promise<RunningServ
   if (factory && token) {
     try {
       vault = new KeyVault(factory.root, process.env.FABRICA_VAULT_SECRET || token);
+      initSecrets(vault);
     } catch {
       logger.error('não foi possível abrir o cofre de chaves');
     }

@@ -61,7 +61,8 @@ Estado: **parte visual feita em modo demo (simulado)**. O servidor de agentes ai
 - Precisa antes cadastrar no cofre o **ID** e o **segredo** do app Google (`youtube-client-id`, `youtube-client-secret`). Endereço de retorno no Google: `<endereço do painel>/api/fabrica/youtube/retorno`.
 - O token de cada canal fica no cofre criptografado (`yt-<canal>`); o painel só vê o nome do canal conectado.
 - Atenção: app Google em modo "Testando" faz o token expirar em 7 dias; é preciso "Publicar o app" (pode ficar sem verificação).
-- Falta: o Publicador usar o token para enviar o vídeo com `publishAt` (YouTube Data API v3).
+- Regras da programação: data e hora reais, estreia ao menos 70 min à frente e no máximo 90 dias, 30 min de folga entre vídeos do mesmo canal, sem erro grave do Auditor. O instante fica salvo em ISO com fuso (`publishAtIso`, `uploadAtIso`).
+- Pronto: módulo de envio `server/factory/ytUpload.ts` (upload resumível, privado + `publishAt`). Falta: o Publicador chamar esse módulo com o token do cofre e a hora certa.
 
 ## Falta fazer
 1. Um painel por canal (link e token próprios).

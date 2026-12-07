@@ -2,16 +2,27 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { tidySummary, DEMO_FOLDER_VIDEOS, kindOf, manifestToVideo, matchesKind, visibleFolders } from '../src/factory/folders.ts';
 import { factoryProfiles, roleOfKey } from '../src/factory/roles.ts';
 import { replyFor, resetChat, getMessages, sendMessage } from '../src/factory/chat.ts';
-import { clearSchedule, formatSchedule, getSchedules, resetSchedules, setSchedule, uploadAt } from '../src/factory/schedule.ts';
+import { clearSchedule, formatSchedule, getSchedules, resetSchedules, setSchedule, toInstant, uploadAt } from '../src/factory/schedule.ts';
 
 describe('schedule', () => {
   beforeEach(() => resetSchedules());
+  const NOW = new Date(2026, 11, 7, 9, 0).getTime(); // 07/12/2026 09:00 local
+  const ok = { channelId: 'carros', visibility: 'publico' as const };
 
-  it('saves, formats and clears a schedule', () => {
-    expect(setSchedule('v1', { date: '2026-12-12', time: '18:00', visibility: 'publico' })).toBe(true);
-    expect(formatSchedule(getSchedules().v1)).toBe('12/12 · 18:00');
+  it('saves with absolute instants, formats and clears', () => {
+    const r = setSchedule('v1', { date: '2026-12-12', time: '11:00', ...ok }, { now: NOW });
+    expect(r).toEqual({ ok: true });
+    const s = getSchedules().v1;
+    expect(formatSchedule(s)).toBe('12/12 · 11:00');
+    expect(Date.parse(s.publishAtIso) - Date.parse(s.uploadAtIso)).toBe(60 * 60_000);
+    expect(s.publishAtIso).toBe(toInstant('2026-12-12', '11:00').toISOString());
     clearSchedule('v1');
     expect(getSchedules().v1).toBeUndefined();
+  });
+
+  it('private uploads at the chosen time', () => {
+    setSchedule('v1', { date: '2026-12-12', time: '11:00', channelId: 'carros', visibility: 'privado' }, { now: NOW });
+    expect(getSchedules().v1.uploadAtIso).toBe(getSchedules().v1.publishAtIso);
   });
 
   it('uploads one hour before the premiere, across midnight too', () => {
@@ -19,14 +30,32 @@ describe('schedule', () => {
     expect(uploadAt({ date: '2026-12-12', time: '00:30' })).toEqual({ date: '2026-12-11', time: '23:30' });
   });
 
-  it('rejects invalid visibility', () => {
-    expect(setSchedule('v1', { date: '2026-12-12', time: '18:00', visibility: 'secreto' as never })).toBe(false);
+  it('rejects fake dates, bad times, no channel, bad visibility', () => {
+    const t = (i: object, opts = {}) => setSchedule('v1', { date: '2026-12-12', time: '11:00', ...ok, ...i }, { now: NOW, ...opts });
+    expect(t({ date: '2026-02-31' }).error).toMatch(/inexistente/);
+    expect(t({ date: '12/12/2026' }).ok).toBe(false);
+    expect(t({ time: '25:00' }).error).toMatch(/Horário/);
+    expect(t({ time: '6pm' }).ok).toBe(false);
+    expect(t({ channelId: undefined }).error).toMatch(/canal/);
+    expect(t({ visibility: 'secreto' as never }).ok).toBe(false);
+    expect(Object.keys(getSchedules())).toHaveLength(0);
   });
 
-  it('rejects invalid dates and times', () => {
-    expect(setSchedule('v1', { date: '12/12/2026', time: '18:00', visibility: 'publico' })).toBe(false);
-    expect(setSchedule('v1', { date: '2026-12-12', time: '6pm', visibility: 'publico' })).toBe(false);
-    expect(Object.keys(getSchedules())).toHaveLength(0);
+  it('enforces the lead time, the 90-day limit, grave issues and connection', () => {
+    expect(setSchedule('v1', { date: '2026-12-07', time: '10:00', ...ok }, { now: NOW }).error).toMatch(/70 min/);
+    expect(setSchedule('v1', { date: '2026-12-07', time: '10:10', ...ok }, { now: NOW }).ok).toBe(true);
+    resetSchedules();
+    expect(setSchedule('v1', { date: '2027-04-01', time: '11:00', ...ok }, { now: NOW }).error).toMatch(/90 dias/);
+    expect(setSchedule('v1', { date: '2026-12-12', time: '11:00', ...ok }, { now: NOW, hasGraveIssue: true }).error).toMatch(/graves/);
+    expect(setSchedule('v1', { date: '2026-12-12', time: '11:00', ...ok }, { now: NOW, channelConnected: () => false }).error).toMatch(/conectado/);
+  });
+
+  it('keeps at least 30 minutes between videos of the same channel only', () => {
+    setSchedule('v1', { date: '2026-12-12', time: '11:00', ...ok }, { now: NOW });
+    expect(setSchedule('v2', { date: '2026-12-12', time: '11:20', ...ok }, { now: NOW }).error).toMatch(/v1/);
+    expect(setSchedule('v2', { date: '2026-12-12', time: '11:30', ...ok }, { now: NOW }).ok).toBe(true);
+    expect(setSchedule('v3', { date: '2026-12-12', time: '11:10', channelId: 'historia', visibility: 'publico' }, { now: NOW }).ok).toBe(true);
+    expect(setSchedule('v1', { date: '2026-12-12', time: '11:05', ...ok }, { now: NOW }).error).toMatch(/v2|30 min/);
   });
 });
 

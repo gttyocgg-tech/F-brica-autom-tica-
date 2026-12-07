@@ -163,7 +163,11 @@ function ScheduleForm({ v, initial, onClose }: { v: DemoVideo; initial?: Schedul
     if (!date) return setError('Escolha a data.');
     if (!time) return setError('Escolha o horário.');
     if (!channelId) return setError('Escolha o canal do YouTube.');
-    setSchedule(v.id, { date, time, visibility: vis, channelId, channelName: options.find((o) => o.id === channelId)?.name });
+    const r = setSchedule(v.id, { date, time, visibility: vis, channelId, channelName: options.find((o) => o.id === channelId)?.name }, {
+      hasGraveIssue: blocked,
+      channelConnected: (id) => !id.startsWith('demo:'),
+    });
+    if (!r.ok) return setError(r.error ?? 'Não foi possível programar.');
     onClose();
   };
   return (

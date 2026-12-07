@@ -1,22 +1,26 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { DEMO_FOLDER_VIDEOS, kindOf, manifestToVideo, matchesKind, visibleFolders } from '../src/factory/folders.ts';
 import { factoryProfiles, roleOfKey } from '../src/factory/roles.ts';
-import { clearSchedule, formatSchedule, getSchedules, resetSchedules, setSchedule } from '../src/factory/schedule.ts';
+import { clearSchedule, formatSchedule, getSchedules, resetSchedules, setSchedule, uploadAt } from '../src/factory/schedule.ts';
 
 describe('schedule', () => {
   beforeEach(() => resetSchedules());
 
   it('saves, formats and clears a schedule', () => {
-    expect(setSchedule('v1', { date: '2026-12-12', time: '18:00', visibility: 'privado' })).toBe(true);
+    expect(setSchedule('v1', { date: '2026-12-12', time: '18:00' })).toBe(true);
     expect(formatSchedule(getSchedules().v1)).toBe('12/12 · 18:00');
     clearSchedule('v1');
     expect(getSchedules().v1).toBeUndefined();
   });
 
-  it('rejects invalid dates, times and visibility', () => {
-    expect(setSchedule('v1', { date: '12/12/2026', time: '18:00', visibility: 'privado' })).toBe(false);
-    expect(setSchedule('v1', { date: '2026-12-12', time: '6pm', visibility: 'privado' })).toBe(false);
-    expect(setSchedule('v1', { date: '2026-12-12', time: '18:00', visibility: 'secreto' as never })).toBe(false);
+  it('uploads one hour before the premiere, across midnight too', () => {
+    expect(uploadAt({ date: '2026-12-12', time: '11:00' })).toEqual({ date: '2026-12-12', time: '10:00' });
+    expect(uploadAt({ date: '2026-12-12', time: '00:30' })).toEqual({ date: '2026-12-11', time: '23:30' });
+  });
+
+  it('rejects invalid dates and times', () => {
+    expect(setSchedule('v1', { date: '12/12/2026', time: '18:00' })).toBe(false);
+    expect(setSchedule('v1', { date: '2026-12-12', time: '6pm' })).toBe(false);
     expect(Object.keys(getSchedules())).toHaveLength(0);
   });
 });

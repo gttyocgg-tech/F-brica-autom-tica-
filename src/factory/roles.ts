@@ -72,7 +72,7 @@ export const ROLES: readonly RoleDef[] = [
     name: 'Publicador',
     color: '#60A5FA',
     role: 'Título · Descrição · Postagem',
-    tasks: ['Preparar título e descrição', 'Conferir a capa do vídeo', 'Escolher público ou privado', 'Programar data e horário'],
+    tasks: ['Preparar título e descrição', 'Conferir a capa do vídeo', 'Enviar 1 hora antes e programar no YouTube'],
     tools: ['YouTube API', 'Capa', 'Tags'],
   },
   {

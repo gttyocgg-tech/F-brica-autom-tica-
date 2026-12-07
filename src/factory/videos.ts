@@ -49,7 +49,7 @@ export const DEMO_VIDEOS: readonly DemoVideo[] = [
     ],
     issues: [],
     state: 'programado',
-    publishAt: '12/12 · 18:00',
+    publishAt: '12/12 · 11:00',
   },
   {
     id: 'v2',
@@ -91,6 +91,6 @@ export const DEMO_VIDEOS: readonly DemoVideo[] = [
     ],
     issues: [],
     state: 'programado',
-    publishAt: '13/12 · 18:00',
+    publishAt: '13/12 · 11:00',
   },
 ];

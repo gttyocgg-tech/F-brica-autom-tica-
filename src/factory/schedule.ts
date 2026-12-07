@@ -1,17 +1,20 @@
 /**
- * Programação de postagem de cada vídeo pronto (data, horário, público ou privado).
- * Fica só neste aparelho por enquanto; o envio ao YouTube vem com o Publicador real.
+ * Programação de postagem de cada vídeo pronto: data e horário em que o vídeo fica PÚBLICO.
+ * O Publicador envia 1 hora antes e usa a opção "Programar" do próprio YouTube (o vídeo fica privado
+ * até a hora marcada e vira público sozinho). Fica só neste aparelho por enquanto; o envio real vem depois.
  */
 import { useSyncExternalStore } from 'react';
 
-export type Visibility = 'publico' | 'privado';
+/** Antecedência do envio ao YouTube, em minutos. */
+export const UPLOAD_LEAD_MIN = 60;
+/** Horário padrão de estreia. */
+export const DEFAULT_PREMIERE = '11:00';
 
 export interface Schedule {
   /** yyyy-mm-dd */
   date: string;
   /** hh:mm */
   time: string;
-  visibility: Visibility;
 }
 
 const KEY = 'fabrica:programacao:v1';
@@ -20,7 +23,7 @@ let data: Record<string, Schedule> = load();
 
 function valid(v: unknown): v is Schedule {
   const s = v as Partial<Schedule> | null;
-  return !!s && /^\d{4}-\d{2}-\d{2}$/.test(s.date ?? '') && /^\d{2}:\d{2}$/.test(s.time ?? '') && (s.visibility === 'publico' || s.visibility === 'privado');
+  return !!s && /^\d{4}-\d{2}-\d{2}$/.test(s.date ?? '') && /^\d{2}:\d{2}$/.test(s.time ?? '');
 }
 
 function load(): Record<string, Schedule> {
@@ -75,6 +78,15 @@ export function useSchedules(): Record<string, Schedule> {
 export function formatSchedule(s: Schedule): string {
   const [, m, d] = s.date.split('-');
   return `${d}/${m} · ${s.time}`;
+}
+
+/** Quando o Publicador envia o vídeo ao YouTube: 1 hora antes da estreia. */
+export function uploadAt(s: Schedule): { date: string; time: string } {
+  const [y, mo, d] = s.date.split('-').map(Number);
+  const [h, mi] = s.time.split(':').map(Number);
+  const t = new Date(Date.UTC(y, mo - 1, d, h, mi) - UPLOAD_LEAD_MIN * 60_000);
+  const p = (n: number) => String(n).padStart(2, '0');
+  return { date: `${t.getUTCFullYear()}-${p(t.getUTCMonth() + 1)}-${p(t.getUTCDate())}`, time: `${p(t.getUTCHours())}:${p(t.getUTCMinutes())}` };
 }
 
 /** Só para testes. */

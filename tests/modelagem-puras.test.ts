@@ -66,3 +66,13 @@ describe('horários do piloto automático (Brasília)', () => {
     expect(h).toMatchObject({ hora: 8, dia: '2026-12-08', semana: 2 });
   });
 });
+
+import { quantasPartes } from '../server/factory/roteiro.ts';
+describe('roteiro: partes por duração', () => {
+  it('vídeo de 20 s é uma parte só; 10 min seguem 3+ partes', () => {
+    expect(quantasPartes(45, 0.333)).toBe(1);
+    expect(quantasPartes(250, 1.8)).toBe(2);
+    expect(quantasPartes(1350, 10)).toBe(3);
+    expect(quantasPartes(8100, 60)).toBe(14);
+  });
+});

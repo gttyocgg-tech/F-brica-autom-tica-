@@ -82,7 +82,7 @@ export async function modelar(canalId: string, deps: DepsModelagem = {}): Promis
   const buscar = deps.buscar ?? buscarNoYoutube;
   const baixar = deps.baixar ?? baixarImagem;
   const { rows } = await pool.query<{ name: string; niche: string | null; ref_canais: string | null; ref_thumbs: string | null; ideia_edicao: string | null; minutos: number | null; idioma: string | null }>(
-    `SELECT name, niche, ref_canais, ref_thumbs, ideia_edicao, minutos, idioma FROM channels WHERE id = $1 AND active`, [canalId]);
+    `SELECT name, niche, ref_canais, ref_thumbs, ideia_edicao, minutos::float8 AS minutos, idioma FROM channels WHERE id = $1 AND active`, [canalId]);
   const c = rows[0];
   if (!c) throw new Error('canal inexistente');
   const passo = (p: string) => estados.set(canalId, { estado: 'trabalhando', passo: p, erro: null });

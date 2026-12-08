@@ -72,12 +72,13 @@ export async function criarCanal(b: Record<string, unknown>, equipe: Equipe = eq
   const nicho = texto(b.nicho, 120);
   const nome = texto(b.nome, 80);
   const vozId = texto(b.vozId, 80);
-  const minutos = Number(b.minutos);
+  const minutos = b.segundos !== undefined && b.segundos !== '' ? Math.round((Number(b.segundos) / 60) * 1000) / 1000 : Number(b.minutos);
+  const duracaoOk = b.minutos === undefined || b.minutos === '' ? (b.segundos === undefined || b.segundos === '' || (Number.isFinite(minutos) && minutos >= 0.08 && minutos <= 180)) : (Number.isFinite(minutos) && minutos >= 0.08 && minutos <= 180);
   if (nome.length < 2 || nome.length > 60) return erro(422, 'INVALID', 'o nome do canal precisa ter de 2 a 60 letras');
   if (vozId && !/^[A-Za-z0-9_-]{5,64}$/.test(vozId)) return erro(422, 'INVALID', 'o ID da voz (ElevenLabs) parece errado: só letras e números, de 5 a 64 caracteres');
-  if (b.minutos !== undefined && b.minutos !== '' && !(Number.isInteger(minutos) && minutos >= 1 && minutos <= 180)) return erro(422, 'INVALID', 'a duração do vídeo vai de 1 a 180 minutos');
+  if (!duracaoOk) return erro(422, 'INVALID', 'a duração do vídeo vai de 5 segundos (0,08 min) a 180 minutos');
   const formato = b.formato === 'shorts' || b.formato === 'ambos' ? b.formato : 'longo';
-  const conf = [nicho || null, Number.isInteger(minutos) && minutos > 0 ? minutos : null, texto(b.vozEstilo, 200) || null, texto(b.idioma, 30) || 'Português', formato,
+  const conf = [nicho || null, Number.isFinite(minutos) && minutos > 0 ? minutos : null, texto(b.vozEstilo, 200) || null, texto(b.idioma, 30) || 'Português', formato,
     texto(b.refCanais, 2000) || null, texto(b.refThumbs, 4000) || null, texto(b.ideiaEdicao, 2000) || null];
 
   let nova = false;

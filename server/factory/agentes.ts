@@ -134,7 +134,7 @@ async function gerarIdeias(canalId: string, canalNome: string, pedido: string, l
   const { dnaAtual, briefing } = await import('./dna.ts');
   const { rows: ja } = await pool.query<{ title: string; status: string }>(
     `SELECT title, status FROM video_ideas WHERE channel_id = $1 ORDER BY created_at DESC LIMIT 120`, [canalId]);
-  const { rows: cn } = await pool.query<{ niche: string | null; minutos: number | null }>(`SELECT niche, minutos FROM channels WHERE id = $1`, [canalId]);
+  const { rows: cn } = await pool.query<{ niche: string | null; minutos: number | null }>(`SELECT niche, minutos::float8 AS minutos FROM channels WHERE id = $1`, [canalId]);
   const evitar = ja.map((i) => `- ${i.title}${i.status === 'rejeitada' ? ' (o dono NÃO gostou: evite esse caminho)' : ''}`).join('\n') || '(nenhuma ainda)';
   const hist = await historico(canalId, 'pauteiro', 8);
   const dna = await dnaAtual(canalId);
@@ -145,7 +145,7 @@ async function gerarIdeias(canalId: string, canalNome: string, pedido: string, l
     `${sistemaBase('pauteiro', canalNome)}\n\n` +
     'Você é um pauteiro de canal viral. Sua ideia só presta se ela tiver a MESMA fórmula dos vídeos que explodiram no canal de referência, com uma situação NOVA. ' +
     'Exemplo de como pensar: se o campeão é "Preso no Carro 306 por 100 dias", boas ideias trocam o lugar, a ameaça ou a virada mantendo o molde ("Preso num Elevador no Apocalipse Zumbi do Dia 1 ao Dia 100"); ideia genérica ("Como sobreviver a zumbis") é proibida.\n' +
-    `Cada ideia: título no molde, até ${dna?.dna.titulos.tamanhoMedio ? Math.round(dna.dna.titulos.tamanhoMedio * 1.15) : 90} caracteres; gancho (o que o vídeo mostra e a virada que prende); qual molde usou; em qual vídeo campeão se baseou; por que vai viralizar agora. Vídeo de ${minutos} minutos.\n\n` +
+    `Cada ideia: título no molde, até ${dna?.dna.titulos.tamanhoMedio ? Math.round(dna.dna.titulos.tamanhoMedio * 1.15) : 90} caracteres; gancho (o que o vídeo mostra e a virada que prende); qual molde usou; em qual vídeo campeão se baseou; por que vai viralizar agora. Vídeo de ${minutos < 1 ? `${Math.round(minutos * 60)} segundos (um vídeo curtíssimo: a ideia tem de caber num único momento forte)` : `${minutos} minutos`}.\n\n` +
     (dna ? `DNA DO CANAL (feito pela Modelagem):\n${briefing(dna.dna, 'pauteiro')}\n\n` : 'Ainda não há DNA do canal: use o nicho e a pesquisa abaixo e avise no comentário que as ideias melhoram quando a Modelagem terminar.\n\n') +
     (achados ? `PESQUISA DE AGORA NO YOUTUBE:\n${achados}\n\n` : '') +
     `Ideias que já foram propostas (não repita nem faça parecidas):\n${evitar}\n\n` +

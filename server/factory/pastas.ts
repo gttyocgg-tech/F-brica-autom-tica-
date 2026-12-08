@@ -34,7 +34,7 @@ export async function pastaDoCanal(canalId: string): Promise<string | null> {
   const ja = todos.find((c) => c.painelId === canalId);
   if (ja) return ja.id;
   const { rows } = await pool.query<{ name: string; niche: string | null; minutos: number | null; idioma: string | null; formato: string | null; ref_canais: string | null; ref_thumbs: string | null; ideia_edicao: string | null; do_zero: boolean }>(
-    `SELECT name, niche, minutos, idioma, formato, ref_canais, ref_thumbs, ideia_edicao, do_zero FROM channels WHERE id = $1`, [canalId]);
+    `SELECT name, niche, minutos::float8 AS minutos, idioma, formato, ref_canais, ref_thumbs, ideia_edicao, do_zero FROM channels WHERE id = $1`, [canalId]);
   const c = rows[0];
   if (!c) return null;
   const mesmoNome = todos.find((x) => !x.painelId && x.name.toLowerCase() === c.name.toLowerCase());

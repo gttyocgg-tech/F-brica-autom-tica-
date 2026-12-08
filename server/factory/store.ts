@@ -142,7 +142,7 @@ export class FactoryStore {
       editingIdea: clip(input.editingIdea, 2000),
       createdAt: this.now(),
       ...(input.painelId ? { painelId: clip(input.painelId, 64) } : {}),
-      ...(Number.isInteger(input.minutos) && input.minutos! > 0 && input.minutos! <= 180 ? { minutos: input.minutos } : {}),
+      ...(Number.isFinite(input.minutos) && input.minutos! > 0 && input.minutos! <= 180 ? { minutos: input.minutos } : {}),
     };
     const dir = path.join(this.channelsDir, id);
     fs.mkdirSync(path.join(dir, '_lixeira'), { recursive: true });

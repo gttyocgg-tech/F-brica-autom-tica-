@@ -24,13 +24,19 @@ export interface Plano { logline: string; linhaDoTempo: string; fatos: string[];
 
 export const notaMinima = () => Number(process.env.FABRICA_NOTA_ROTEIRO ?? 9.5);
 export const maxVoltas = () => Math.max(1, Math.min(10, Number(process.env.FABRICA_VOLTAS_ROTEIRO ?? 6)));
+/** "20 segundos" ou "12 minutos". */
+export const duracaoTexto = (min: number) => (min < 1 ? `${Math.round(min * 60)} segundos` : `${Math.round(min * 10) / 10} minutos`);
+/** Vídeo curto = poucas partes (cada parte precisa de umas 120 palavras para ter começo, meio e gancho). */
+export function quantasPartes(alvo: number, minutos: number): number {
+  return alvo < 260 ? Math.max(1, Math.round(alvo / 120)) : Math.max(3, Math.min(14, Math.round(minutos / 3)));
+}
 export const contarPalavras = (t: string) => (t.match(/[\p{L}\p{N}]+(?:[-'][\p{L}\p{N}]+)*/gu) ?? []).length;
 
 interface Contexto { videoId: string; canalId: string; canal: string; titulo: string; pitch: string; fonte: string | null; minutos: number; wpm: number; alvo: number; dna: Dna | null }
 
 async function contexto(videoId: string): Promise<Contexto> {
   const { rows } = await pool.query<{ channel_id: string; title: string; source_url: string | null; canal: string; minutos: number | null; pitch: string | null; state: string }>(
-    `SELECT v.channel_id, v.title, v.source_url, v.state, c.name AS canal, c.minutos,
+    `SELECT v.channel_id, v.title, v.source_url, v.state, c.name AS canal, c.minutos::float8 AS minutos,
             (SELECT pitch FROM video_ideas WHERE video_id = v.id LIMIT 1) AS pitch
        FROM videos v JOIN channels c ON c.id = v.channel_id WHERE v.id = $1`, [videoId]);
   const v = rows[0];
@@ -53,19 +59,19 @@ const sistema = (c: Contexto) =>
 
 /** 1. plano: partes com minutos, palavras, o que acontece, virada e gancho. */
 async function planejar(c: Contexto, llm: Llm): Promise<Plano> {
-  const nPartes = Math.max(3, Math.min(14, Math.round(c.minutos / 3)));
+  const nPartes = quantasPartes(c.alvo, c.minutos);
   const j = lerJson(await llm(sistema(c), [{ role: 'user', text:
     `Vídeo: "${c.titulo}"\n${c.pitch ? `Ideia aprovada pelo dono:\n${c.pitch}\n` : ''}${c.fonte ? `Referência (só inspiração, não copie): ${c.fonte}\n` : ''}` +
-    `Duração: ${c.minutos} minutos = cerca de ${c.alvo} palavras (${c.wpm} por minuto).\n` +
-    `Planeje o roteiro em ${nPartes} partes seguindo a estrutura do DNA. Responda SOMENTE em JSON: {"logline":"","linhaDoTempo":"como o tempo avança (ex.: dia 1 → dia 100)","fatos":["fatos/nomes/números que não podem mudar"],"partes":[{"titulo":"","minutos":0,"palavras":0,"acontece":"","virada":"","ganchoFinal":""}]}` }], { json: true })) as Partial<Plano>;
+    `Duração: ${duracaoTexto(c.minutos)} = cerca de ${c.alvo} palavras (${c.wpm} por minuto).\n` +
+    `Planeje o roteiro em ${nPartes} ${nPartes === 1 ? 'parte' : 'partes'} seguindo a estrutura do DNA. Responda SOMENTE em JSON: {"logline":"","linhaDoTempo":"como o tempo avança (ex.: dia 1 → dia 100)","fatos":["fatos/nomes/números que não podem mudar"],"partes":[{"titulo":"","minutos":0,"palavras":0,"acontece":"","virada":"","ganchoFinal":""}]}` }], { json: true })) as Partial<Plano>;
   const partes = (Array.isArray(j.partes) ? j.partes : []).map((p) => ({
     titulo: String(p?.titulo ?? '').slice(0, 120), minutos: Number(p?.minutos) || c.minutos / nPartes, palavras: Number(p?.palavras) || Math.round(c.alvo / nPartes),
     acontece: String(p?.acontece ?? '').slice(0, 1200), virada: String(p?.virada ?? '').slice(0, 400), ganchoFinal: String(p?.ganchoFinal ?? '').slice(0, 400),
   })).filter((p) => p.acontece);
-  if (partes.length < 2) throw new RoteiroError(502, 'FAILED', 'o Roteirista não conseguiu planejar as partes; tento de novo');
+  if (partes.length < Math.min(2, nPartes)) throw new RoteiroError(502, 'FAILED', 'o Roteirista não conseguiu planejar as partes; tento de novo');
   // as palavras das partes somam o alvo
   const soma = partes.reduce((s, p) => s + p.palavras, 0) || 1;
-  for (const p of partes) p.palavras = Math.max(80, Math.round((p.palavras / soma) * c.alvo));
+  for (const p of partes) p.palavras = Math.max(Math.min(80, Math.round(c.alvo / partes.length)), Math.round((p.palavras / soma) * c.alvo));
   return { logline: String(j.logline ?? '').slice(0, 500), linhaDoTempo: String(j.linhaDoTempo ?? '').slice(0, 500), fatos: (Array.isArray(j.fatos) ? j.fatos : []).map(String).slice(0, 30), partes };
 }
 
@@ -77,7 +83,7 @@ async function escreverParte(c: Contexto, plano: Plano, i: number, llm: Llm, cor
     `Vídeo: "${c.titulo}". Logline: ${plano.logline}\nLinha do tempo: ${plano.linhaDoTempo}\nFatos que não mudam: ${plano.fatos.join(' | ') || '—'}\n` +
     `Plano completo: ${plano.partes.map((x, n) => `${n + 1}. ${x.titulo}: ${x.acontece}`).join(' / ')}\n\n` +
     `Escreva AGORA a parte ${i + 1} de ${plano.partes.length} — "${p.titulo}": ${p.acontece}. Virada: ${p.virada}. Termine com: ${p.ganchoFinal}.\n` +
-    `Tamanho: cerca de ${p.palavras} palavras (nem 15% a menos, nem 15% a mais).${i === 0 ? ' É o começo do vídeo: abra com o gancho do DNA nos primeiros segundos.' : ''}${i === plano.partes.length - 1 ? ' É o fim: feche como o DNA manda.' : ''}\n` +
+    `Tamanho: ${p.palavras <= 80 ? `LIMITE DURO de ${p.palavras} palavras (conte; passar disso reprova o vídeo)` : `cerca de ${p.palavras} palavras (nem 15% a menos, nem 15% a mais)`}.${i === 0 ? ' É o começo do vídeo: abra com o gancho do DNA nos primeiros segundos.' : ''}${i === plano.partes.length - 1 ? ' É o fim: feche como o DNA manda.' : ''}\n` +
     (antes ? `A parte anterior terminou assim (continue daqui, sem repetir): "...${antes}"\n` : '') +
     (correcao ? `\nO AUDITOR DEVOLVEU ESTA PARTE. Texto atual:\n"""${p.texto ?? ''}"""\nCorrija exatamente isto, sem estragar o que está bom:\n${correcao}\n` : '') +
     'Devolva só o texto falado.' }]);
@@ -109,7 +115,7 @@ export async function escreverRoteiroCompleto(videoId: string, llm: Llm = llmPad
       for (let i = 0; i < plano.partes.length; i++) plano.partes[i].texto = await escreverParte(c, plano, i, llm);
       const versao = await guardarVersao(c, plano);
       const palavras = contarPalavras(plano.partes.map((p) => p.texto).join(' '));
-      await recado(c.canalId, 'roteirista', 'auditor', `Roteiro de "${c.titulo}" pronto (versão ${versao}, ${palavras} palavras, ${plano.partes.length} partes, alvo ${c.alvo}). Pode revisar.`, { videoId });
+      await recado(c.canalId, 'roteirista', 'auditor', `Roteiro de "${c.titulo}" pronto (versão ${versao}, ${palavras} palavras, ${plano.partes.length} ${plano.partes.length === 1 ? 'parte' : 'partes'}, alvo ${c.alvo}). Pode revisar.`, { videoId });
       return { versao, palavras };
     } catch (e) {
       if (e instanceof LlmError) throw new RoteiroError(e.code === 'UNAVAILABLE' ? 503 : 502, e.code, e.message);
@@ -143,7 +149,7 @@ export async function revisarRoteiro(videoId: string, llm: Llm = llmPadrao, veri
       `DIRETRIZES DO YOUTUBE:\n${DIRETRIZES_YOUTUBE}\n\n` +
       (c.dna ? `DNA DO CANAL:\n${briefing(c.dna, 'auditor')}` : ''),
       [{ role: 'user', text:
-        `Vídeo: "${c.titulo}". Alvo: ${c.alvo} palavras (${c.minutos} min a ${c.wpm}/min). Tem ${palavras} palavras.\n${plano ? `Plano: ${plano.logline} | linha do tempo: ${plano.linhaDoTempo} | fatos: ${plano.fatos.join(' | ')}\n` : ''}\n` +
+        `Vídeo: "${c.titulo}". Alvo: ${c.alvo} palavras (${duracaoTexto(c.minutos)} a ${c.wpm}/min). Tem ${palavras} palavras.\n${plano ? `Plano: ${plano.logline} | linha do tempo: ${plano.linhaDoTempo} | fatos: ${plano.fatos.join(' | ')}\n` : ''}\n` +
         `ROTEIRO (versão ${s[0].version}), por partes:\n${partes.map((t, i) => `[PARTE ${i + 1}]\n${t}`).join('\n\n')}\n\n` +
         'Responda SOMENTE em JSON: {"notas":{"gancho":0,"dna":0,"estrutura":0,"coerencia":0,"forca":0,"narracao":0,"originalidade":0,"diretrizes":0},"problemas":[{"parte":1,"gravidade":"grave|medio|leve","trecho":"","problema":"","correcao":""}],"resumo":"duas frases para o Roteirista"}' }], { json: true })) as { notas?: Record<string, unknown>; problemas?: unknown[]; resumo?: unknown };
     const notas: Record<string, number> = {};
@@ -211,7 +217,7 @@ export async function corrigirRoteiro(videoId: string, llm: Llm = llmPadrao): Pr
       plano.partes[i].texto = await escreverParte(c, plano, i, llm, pedido);
     }
     const versao = await guardarVersao(c, plano);
-    await recado(c.canalId, 'roteirista', 'auditor', `Corrigi ${porParte.size === 1 ? 'a parte' : 'as partes'} ${[...porParte.keys()].map((i) => i + 1).join(', ')} de "${c.titulo}" (versão ${versao}). Pode revisar de novo.`, { videoId });
+    await recado(c.canalId, 'roteirista', 'auditor', `Corrigi ${porParte.size === 1 ? 'a parte' : 'as partes'} ${[...porParte.keys()].map((i) => i + 1).sort((a, b) => a - b).join(', ')} de "${c.titulo}" (versão ${versao}). Pode revisar de novo.`, { videoId });
     return { versao, partes: [...porParte.keys()].map((i) => i + 1) };
   });
 }

@@ -44,8 +44,8 @@ export function NewChannelDialog({ onClose }: { onClose: () => void }) {
     if (!origin || saving) return;
     if (!name.trim()) return setError('Escreva o nome do canal.');
     if (getChannels().some((c) => c.name.toLowerCase() === name.trim().toLowerCase())) return setError('Já existe um canal com esse nome.');
-    const min = Number(minutos);
-    if (!Number.isInteger(min) || min < 1 || min > 180) return setError('A duração do vídeo vai de 1 a 180 minutos.');
+    const min = Number(minutos.replace(',', '.'));
+    if (!Number.isFinite(min) || min < 0.08 || min > 180) return setError('A duração do vídeo vai de 0,08 a 180 minutos (0,33 = 20 segundos).');
     // sem a senha de administrador o canal ficaria só neste aparelho e ninguém trabalharia nele: não salva em silêncio
     if (!getAdminToken()) {
       return setError('Antes, entre como administrador em Configurações → Ferramentas (cole a AGENT_OFFICE_TOKEN). Sem isso o canal fica só neste aparelho e os agentes não trabalham nele.');
@@ -151,8 +151,8 @@ export function NewChannelDialog({ onClose }: { onClose: () => void }) {
               </label>
             </div>
             <label>
-              <span className={lab}>Duração de cada vídeo (minutos) *</span>
-              <input className={field} type="number" inputMode="numeric" min={1} max={180} list="minutos-sugeridos" value={minutos} onChange={(e) => setMinutos(e.target.value)} />
+              <span className={lab}>Duração de cada vídeo (minutos; 0,33 = 20 s) *</span>
+              <input className={field} type="number" inputMode="decimal" step="any" min={0.08} max={180} list="minutos-sugeridos" value={minutos} onChange={(e) => setMinutos(e.target.value)} />
               <datalist id="minutos-sugeridos">{MINUTOS.map((m) => <option key={m} value={m} />)}</datalist>
               <span className={dica}>O Roteirista escreve no tamanho certo para essa duração (minutos × palavras por minuto do canal de referência).</span>
             </label>

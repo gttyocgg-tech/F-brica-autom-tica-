@@ -42,7 +42,7 @@ export const estiloDoDna = (d: Dna) =>
 
 export async function fazerStoryboard(videoId: string, llm: Llm = llmPadrao): Promise<Storyboard> {
   const { rows } = await pool.query<{ channel_id: string; title: string; canal: string; minutos: number | null }>(
-    `SELECT v.channel_id, v.title, c.name AS canal, c.minutos FROM videos v JOIN channels c ON c.id = v.channel_id WHERE v.id = $1`, [videoId]);
+    `SELECT v.channel_id, v.title, c.name AS canal, c.minutos::float8 AS minutos FROM videos v JOIN channels c ON c.id = v.channel_id WHERE v.id = $1`, [videoId]);
   const v = rows[0];
   if (!v) throw new Error('video inexistente');
   const { rows: s } = await pool.query<{ texto: string }>(`SELECT texto FROM scripts WHERE video_id = $1 ORDER BY version DESC LIMIT 1`, [videoId]);

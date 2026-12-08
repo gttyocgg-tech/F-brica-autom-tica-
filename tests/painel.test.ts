@@ -53,23 +53,28 @@ describe.skipIf(!DB)('/api/painel', () => {
     const a = await criarCanal({ nome: `Zumbi ${sufixo}`, vozId: 'abcdefghij', nicho: 'apocalipse', minutos: 20, vozEstilo: 'homem calmo' }, equipe);
     expect(corpo(a)).toMatchObject({ modelagem: 'iniciada', vozOk: true });
     expect(chamadas).toEqual([`modelagem:${corpo(a).id}`]);
-    const linha = (await pool.query(`SELECT niche, minutos, voz_estilo FROM channels WHERE id = $1`, [corpo(a).id])).rows[0];
+    const linha = (await pool.query(`SELECT niche, minutos::float8 AS minutos, voz_estilo FROM channels WHERE id = $1`, [corpo(a).id])).rows[0];
     expect(linha).toMatchObject({ niche: 'apocalipse', minutos: 20, voz_estilo: 'homem calmo' });
+
+    // teste curto: 20 segundos vira 0,333 minuto; abaixo de 5 s é recusado
+    const curto = await criarCanal({ nome: `Curto ${sufixo}`, segundos: 20 }, equipe);
+    expect((await pool.query(`SELECT minutos::float8 AS m FROM channels WHERE id = $1`, [corpo(curto).id])).rows[0].m).toBeCloseTo(0.333, 3);
+    expect((await criarCanal({ nome: `Curtissimo ${sufixo}`, segundos: 2 }, equipe)).status).toBe(422);
 
     // mesmo nome de novo: já existia, ninguém recomeça
     const b = await criarCanal({ nome: `Zumbi ${sufixo}`, vozId: 'abcdefghij' }, equipe);
     expect(corpo(b)).toMatchObject({ modelagem: 'ja_existia' });
-    expect(chamadas).toHaveLength(1);
+    expect(chamadas).toHaveLength(2);
 
     const c = await criarCanal({ nome: `Importado ${sufixo}`, origem: 'importado' }, equipe);
     expect(corpo(c)).toMatchObject({ modelagem: 'iniciada' });
-    expect(chamadas).toHaveLength(2);
+    expect(chamadas).toHaveLength(3);
 
     vi.stubEnv('ANTHROPIC_API_KEY', '');
     vi.stubEnv('GEMINI_API_KEY', '');
     const d = await criarCanal({ nome: `Sem chave ${sufixo}` }, equipe);
     expect(corpo(d)).toMatchObject({ modelagem: 'sem_ia' });
-    expect(chamadas).toHaveLength(2);
+    expect(chamadas).toHaveLength(3);
     vi.unstubAllEnvs();
   });
 

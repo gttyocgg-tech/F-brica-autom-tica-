@@ -2,7 +2,6 @@ import { useState } from 'react';
 import { cx } from '../app/ui.tsx';
 import { addChannel, getChannels, LANGUAGES, type ChannelFormat, type ChannelOrigin } from './channelStore.ts';
 import { getAdminToken } from './keysApi.ts';
-import { useOfficeStore } from '../state/store.ts';
 import { criarCanal, PainelError, resumoDaEquipe } from './productionApi.ts';
 
 const field = 'w-full rounded-md border border-ink-700 bg-ink-850 px-2.5 py-2 text-sm text-ink-100 placeholder:text-ink-500 focus:border-brand focus:outline-none';
@@ -21,7 +20,6 @@ export function NewChannelDialog({ onClose }: { onClose: () => void }) {
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
   const [done, setDone] = useState('');
-  const live = useOfficeStore((st) => st.connection.mode === 'live');
 
   const save = async () => {
     if (!origin || saving) return;
@@ -29,8 +27,9 @@ export function NewChannelDialog({ onClose }: { onClose: () => void }) {
     if (getChannels().some((c) => c.name.toLowerCase() === name.trim().toLowerCase())) return setError('Já existe um canal com esse nome.');
     // ao vivo, o canal precisa nascer no servidor: é ele que roda os agentes
     let aviso = '';
-    if (live && !getAdminToken()) {
-      return setError('Antes, entre como administrador em Configurações → Ferramentas (cole a AGENT_OFFICE_TOKEN). Sem isso os agentes não conseguem trabalhar neste canal.');
+    // sem a senha de administrador o canal ficaria só neste aparelho e ninguém trabalharia nele: não salva em silêncio
+    if (!getAdminToken()) {
+      return setError('Antes, entre como administrador em Configurações → Ferramentas (cole a AGENT_OFFICE_TOKEN). Sem isso o canal fica só neste aparelho e os agentes não trabalham nele.');
     }
     if (getAdminToken()) {
       setSaving(true);

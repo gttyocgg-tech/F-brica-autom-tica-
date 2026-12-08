@@ -1,6 +1,7 @@
 // ============================================================
 // server/painel-bridge.ts — rotas /api/painel/* (botões de produção), só com a senha de administrador
 //   GET  /api/painel/producao                 lista canais e vídeos com o andamento
+//   GET  /api/painel/diagnostico              o que falta para os agentes trabalharem (chaves, banco, workers)
 //   POST /api/painel/canais                   { nome, vozId }
 //   POST /api/painel/videos                   { canalId, titulo, roteiro, fonte? }
 //   POST /api/painel/videos/:id/(produzir|auditar|metadados|aprovar|publicar)
@@ -46,6 +47,10 @@ export async function handlePainel(req: IncomingMessage, res: ServerResponse, pa
   const metodo = req.method ?? 'GET';
   try {
     const p = await carregar();
+    if (pathname === '/api/painel/diagnostico' && metodo === 'GET') {
+      const { diagnostico } = await import('./factory/diagnostico.ts');
+      return enviar(res, 200, await diagnostico());
+    }
     if (pathname === '/api/painel/producao' && metodo === 'GET') {
       const r = await p.listar();
       return enviar(res, r.status, r.body);

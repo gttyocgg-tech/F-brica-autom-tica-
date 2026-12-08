@@ -6,7 +6,7 @@ import { activityText, formatAgo, formatClock, shortSession } from './format.ts'
 import { activityMatches, groupAgents } from './grouping.ts';
 import { ReadyTab } from '../factory/ReadyTab.tsx';
 import { getAdminToken } from '../factory/keysApi.ts';
-import { criarCanal, listar, PainelError, refazerIdentidade, resumoDaEquipe, verIdentidade, type PIdentidade } from '../factory/productionApi.ts';
+import { criarCanal, diagnostico, listar, PainelError, refazerIdentidade, resumoDaEquipe, verIdentidade, type DCanal, type DItem, type PIdentidade } from '../factory/productionApi.ts';
 import { NewChannelDialog } from '../factory/NewChannelDialog.tsx';
 import { removeChannel, useChannels } from '../factory/channelStore.ts';
 import { channelColor } from '../factory/roles.ts';
@@ -308,8 +308,117 @@ function Identidade({ nome }: { nome: string }) {
   );
 }
 
+/** Situação de cada canal no servidor: é lá que os agentes trabalham (no aparelho é só a lista). */
+type Situacao = { tipo: 'ok' | 'ativando' | 'aviso' | 'erro'; texto: string };
+const tentados = new Set<string>();
+
+function useSituacaoNoServidor(channels: ReturnType<typeof useChannels>) {
+  const [sit, setSit] = useState<Record<string, Situacao>>({});
+  const chave = channels.map((c) => c.name).join('|');
+  useEffect(() => {
+    let vivo = true;
+    const marcar = (nome: string, s: Situacao) => vivo && setSit((m) => ({ ...m, [nome.toLowerCase()]: s }));
+    if (!channels.length) return;
+    if (!getAdminToken()) {
+      for (const c of channels) marcar(c.name, { tipo: 'aviso', texto: 'Só neste aparelho: entre como administrador (Configurações → Ferramentas) para os agentes trabalharem.' });
+      return;
+    }
+    void (async () => {
+      let noServidor: Set<string>;
+      try {
+        noServidor = new Set((await listar()).canais.map((c) => c.nome.toLowerCase()));
+      } catch (e) {
+        for (const c of channels) marcar(c.name, { tipo: 'erro', texto: e instanceof PainelError ? e.message : 'Não consegui falar com o servidor.' });
+        return;
+      }
+      for (const c of channels) {
+        const k = c.name.toLowerCase();
+        if (noServidor.has(k)) { marcar(c.name, { tipo: 'ok', texto: 'No servidor: a equipe trabalha neste canal.' }); continue; }
+        if (tentados.has(k)) continue;
+        tentados.add(k); // ativa sozinho, uma vez por abertura do painel
+        marcar(c.name, { tipo: 'ativando', texto: 'Ativando no servidor...' });
+        try {
+          const r = await criarCanal(c.name, '', c.niche, c.origin);
+          marcar(c.name, { tipo: 'ok', texto: `Ativado no servidor agora. ${resumoDaEquipe(r)}${r.vozOk ? '' : ' Falta a voz: toque em "voz".'}` });
+        } catch (e) {
+          marcar(c.name, { tipo: 'erro', texto: e instanceof PainelError ? e.message : 'Não consegui ativar no servidor.' });
+        }
+      }
+    })();
+    return () => { vivo = false; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [chave]);
+  return sit;
+}
+
+const COR_SIT: Record<Situacao['tipo'], string> = { ok: 'text-brand', ativando: 'text-ink-400', aviso: 'text-amber-400', erro: 'text-state-error' };
+
+/** Tela "Diagnóstico": cada peça que a esteira precisa, com o que falta e onde ligar. */
+function Diagnostico({ onClose }: { onClose: () => void }) {
+  const [dados, setDados] = useState<{ itens: DItem[]; canais: DCanal[] } | null>(null);
+  const [erro, setErro] = useState('');
+  const [carregando, setCarregando] = useState(true);
+  const carregar = async () => {
+    setCarregando(true);
+    setErro('');
+    try {
+      setDados(await diagnostico());
+    } catch (e) {
+      setErro(e instanceof PainelError ? e.message : 'Não consegui falar com o servidor.');
+    }
+    setCarregando(false);
+  };
+  useEffect(() => { void carregar(); }, []);
+  const ESTADO: Record<string, string> = { pauta: 'na pauta', roteiro: 'com roteiro', assets: 'com narração e imagens', render: 'montando', auditoria: 'na auditoria', revisao: 'aguardando você', aprovado: 'aprovado', publicado: 'publicado', falhou: 'falhou' };
+  return (
+    <div className="mt-2 rounded-md border border-ink-700 bg-ink-900 p-3 text-xs" role="region" aria-label="Diagnóstico">
+      <div className="mb-2 flex items-center justify-between">
+        <span className="font-mono text-brand">&gt; diagnóstico</span>
+        <span className="flex gap-2">
+          <button type="button" onClick={() => void carregar()} className="text-ink-400 underline hover:text-brand">atualizar</button>
+          <button type="button" onClick={onClose} className="text-ink-400 hover:text-ink-100" aria-label="Fechar diagnóstico">✕</button>
+        </span>
+      </div>
+      {carregando && <p className="text-ink-400">Conferindo o servidor...</p>}
+      {erro && <p className="text-state-error">{erro}</p>}
+      {dados && (
+        <>
+          <ul className="space-y-1.5">
+            {dados.itens.map((i) => (
+              <li key={i.id}>
+                <span aria-hidden="true">{i.ok ? '✅' : '❌'}</span> <span className="font-semibold text-ink-100">{i.nome}</span>
+                <span className={cx('block pl-5', i.ok ? 'text-ink-400' : 'text-state-error')}>{i.detalhe}</span>
+              </li>
+            ))}
+          </ul>
+          <p className="mt-3 font-mono text-[10px] text-ink-400">CANAIS NO SERVIDOR</p>
+          {dados.canais.length === 0 && <p className="text-amber-400">Nenhum canal no servidor ainda: os agentes não têm onde trabalhar.</p>}
+          <ul className="mt-1 space-y-2">
+            {dados.canais.map((c) => {
+              const vids = Object.entries(c.videos).map(([k, n]) => `${n} ${ESTADO[k] ?? k}`).join(', ');
+              return (
+                <li key={c.id} className="rounded border border-ink-800 p-2">
+                  <span className="font-semibold text-ink-100">{c.nome}</span>
+                  <span className="block text-ink-400">{c.vozOk ? '✅ voz salva' : '❌ sem voz (toque em "voz" no cartão)'}</span>
+                  <span className="block text-ink-400">
+                    Ideias: {c.ideias.propostas} esperando você aprovar no chat · {c.ideias.aprovadas} aprovadas · {c.ideias.viraramVideo} viraram vídeo
+                  </span>
+                  <span className="block text-ink-400">Vídeos: {vids || 'nenhum ainda'}</span>
+                  {c.ultimoAviso && <span className="block text-amber-400">Último aviso: {c.ultimoAviso}</span>}
+                </li>
+              );
+            })}
+          </ul>
+        </>
+      )}
+    </div>
+  );
+}
+
 function MyChannels({ onNewChannel }: { onNewChannel: () => void }) {
   const channels = useChannels();
+  const sit = useSituacaoNoServidor(channels);
+  const [diag, setDiag] = useState(false);
   const fmt = { longo: 'vídeo longo', shorts: 'shorts', ambos: 'longo e shorts' } as const;
   return (
     <section className="mb-3 px-2" aria-label="Meus canais">
@@ -320,6 +429,15 @@ function MyChannels({ onNewChannel }: { onNewChannel: () => void }) {
       >
         <span aria-hidden="true">+</span> Canal
       </button>
+      <button
+        type="button"
+        onClick={() => setDiag((d) => !d)}
+        className="mt-1.5 flex w-full items-center justify-center gap-1.5 rounded-md border border-ink-700 px-3 py-1.5 text-xs text-ink-300 hover:text-brand"
+        aria-expanded={diag}
+      >
+        Diagnóstico: por que os agentes não trabalham?
+      </button>
+      {diag && <Diagnostico onClose={() => setDiag(false)} />}
       {channels.length > 0 && (
         <ul className="mt-2 space-y-1">
           {channels.map((c) => (
@@ -333,7 +451,9 @@ function MyChannels({ onNewChannel }: { onNewChannel: () => void }) {
                 <span className="block truncate font-mono text-[10px] text-ink-400">
                   {[c.niche, c.language, fmt[c.format]].filter(Boolean).join(' · ')}
                 </span>
-                <span className="block font-mono text-[10px] text-ink-400">0 entregues</span>
+                {sit[c.name.toLowerCase()] && (
+                  <span className={cx('block text-[11px]', COR_SIT[sit[c.name.toLowerCase()].tipo])}>{sit[c.name.toLowerCase()].texto}</span>
+                )}
                 <Identidade nome={c.name} />
               </span>
               <button

@@ -104,3 +104,13 @@ export function botoes(v: PVideo): { acao: PAcao; texto: string }[] {
   if (v.estado === 'aprovado') return [{ acao: 'publicar', texto: 'Publicar no YouTube' }];
   return [];
 }
+
+export interface DItem { id: string; nome: string; ok: boolean; detalhe: string }
+export interface DCanal {
+  id: string; nome: string; vozOk: boolean;
+  ideias: { propostas: number; aprovadas: number; viraramVideo: number };
+  videos: Record<string, number>;
+  ultimoAviso: string | null;
+}
+/** O que falta para os agentes trabalharem (só administrador). */
+export const diagnostico = () => call<{ itens: DItem[]; canais: DCanal[] }>('GET', '/diagnostico');

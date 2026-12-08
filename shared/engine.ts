@@ -45,6 +45,12 @@ export interface EngineOptions {
   maxActivity: number;
   maxRecentPerAgent: number;
   deskCount: number;
+  /**
+   * Agents whose projectPath starts with this prefix are run by the server itself (the video
+   * factory team): they always end their work explicitly, so they never go stale or get removed
+   * for inactivity. They stay in the office while their channel exists. `null` disables it.
+   */
+  residentPathPrefix: string | null;
 }
 
 export const DEFAULT_ENGINE_OPTIONS: EngineOptions = {
@@ -58,6 +64,7 @@ export const DEFAULT_ENGINE_OPTIONS: EngineOptions = {
   maxActivity: 300,
   maxRecentPerAgent: 25,
   deskCount: DESK_COUNT,
+  residentPathPrefix: '/fabrica/',
 };
 
 export type EngineChange =
@@ -432,6 +439,8 @@ export class OfficeEngine {
     }
 
     for (const a of changed) this.emit({ type: 'agent.upsert', agent: this.clone(a) });
+    // started working without a desk: take one right away (no need to wait for the next tick)
+    if (target.state === 'working' && target.deskIndex < 0) this.assignFreeDesks();
   }
 
   /**
@@ -443,9 +452,10 @@ export class OfficeEngine {
     let any = false;
     const toRemove: string[] = [];
     for (const a of this.agents.values()) {
+      const resident = this.isResident(a);
       // Abandoned (no SessionEnd, e.g. terminal killed): remove instead of keeping
       // a ghost forever. Removing a main agent also removes its subagents.
-      if (o.inactiveRemoveMs > 0 && now - a.lastEventAt >= o.inactiveRemoveMs) {
+      if (!resident && o.inactiveRemoveMs > 0 && now - a.lastEventAt >= o.inactiveRemoveMs) {
         toRemove.push(a.key);
         continue;
       }
@@ -459,7 +469,7 @@ export class OfficeEngine {
           this.setState(a, 'disconnected', 'subagent.left', now);
           changed = true;
         }
-      } else if (a.state === 'working' && now - a.lastEventAt >= o.staleWorkingMs) {
+      } else if (a.state === 'working' && !resident && now - a.lastEventAt >= o.staleWorkingMs) {
         this.setState(a, 'unknown', 'inactivity', now);
         changed = true;
       } else if (a.state === 'disconnected') {
@@ -528,13 +538,33 @@ export class OfficeEngine {
       .sort((a, b) => (a.kind === b.kind ? a.createdAt - b.createdAt : a.kind === 'main' ? -1 : 1));
     let any = false;
     for (const a of waiting) {
-      const desk = this.pickDesk();
-      if (desk < 0) break;
+      let desk = this.pickDesk();
+      // No free desk: a working factory agent takes the desk of an idle factory agent (who goes to the lounge).
+      if (desk < 0 && a.state === 'working' && this.isResident(a)) desk = this.borrowIdleDesk();
+      if (desk < 0) continue;
       a.deskIndex = desk;
       any = true;
       this.emit({ type: 'agent.upsert', agent: this.clone(a) });
     }
     return any;
+  }
+
+  private isResident(a: AgentSnapshot): boolean {
+    const prefix = this.options.residentPathPrefix;
+    const main = a.parentKey ? this.agents.get(a.parentKey) : a;
+    return Boolean(prefix && (main?.projectPath ?? '').startsWith(prefix));
+  }
+
+  /** Frees the desk of the longest-idle factory agent (available / done / unknown). Returns it, or -1. */
+  private borrowIdleDesk(): number {
+    const idle = [...this.agents.values()]
+      .filter((x) => x.deskIndex >= 0 && this.isResident(x) && (x.state === 'available' || x.state === 'done' || x.state === 'unknown' || x.state === 'disconnected'))
+      .sort((x, y) => x.lastEventAt - y.lastEventAt)[0];
+    if (!idle) return -1;
+    const desk = idle.deskIndex;
+    idle.deskIndex = -1;
+    this.emit({ type: 'agent.upsert', agent: this.clone(idle) });
+    return desk;
   }
 
   private childrenOf(main: AgentSnapshot): AgentSnapshot[] {

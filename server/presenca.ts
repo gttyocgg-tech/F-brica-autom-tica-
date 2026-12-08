@@ -47,6 +47,28 @@ function emitir(e: Omit<NormalizedEvent, 'provider' | 'ts'>): void {
   }
 }
 
+/** Ordem em que a equipe entra pela porta quando o canal é criado. */
+export const EQUIPE: Papel[] = ['mordomo', 'modelagem', 'designer', 'pauteiro', 'roteirista', 'auditor', 'narrador', 'editor', 'publicador'];
+
+/** Identidade do personagem no escritório e, na primeira vez, a chegada dele (entra pela porta). */
+function entrar(papel: Papel, canal: string) {
+  const p = PAPEIS[papel];
+  const projectName = canal.slice(0, 80) || 'canal';
+  const sessionId = `fab-${papel}-${projectName.toLowerCase().replace(/[^a-z0-9]+/g, '-').slice(0, 40) || 'canal'}`;
+  const base = { sessionId, projectName, projectPath: `/fabrica/${projectName}`, agentName: p.nome, agentRole: p.funcao, agentColor: p.cor };
+  if (!iniciadas.has(sessionId)) {
+    iniciadas.add(sessionId);
+    emitir({ ...base, kind: 'session.start', reason: 'startup' });
+  }
+  return base;
+}
+
+/** A equipe do canal chega ao escritório (cada um entra pela porta). Repetir não faz nada. */
+export function chegarEquipe(canal: string): void {
+  if (!ingest) return;
+  for (const papel of EQUIPE) entrar(papel, canal);
+}
+
 /**
  * Roda `fn` mostrando o agente `papel` do canal `canal` trabalhando em `tarefa`.
  * O resultado (ou o erro) de `fn` passa intacto.
@@ -54,14 +76,7 @@ function emitir(e: Omit<NormalizedEvent, 'provider' | 'ts'>): void {
 export async function trabalhando<T>(papel: Papel, canal: string, tarefa: string, fn: () => Promise<T>): Promise<T> {
   if (!ingest) return fn();
   const p = PAPEIS[papel];
-  const projectName = canal.slice(0, 80) || 'canal';
-  const sessionId = `fab-${papel}-${projectName.toLowerCase().replace(/[^a-z0-9]+/g, '-').slice(0, 40) || 'canal'}`;
-  const base = { sessionId, projectName, projectPath: `/fabrica/${projectName}`, agentName: p.nome, agentRole: p.funcao, agentColor: p.cor };
-
-  if (!iniciadas.has(sessionId)) {
-    iniciadas.add(sessionId);
-    emitir({ ...base, kind: 'session.start', reason: 'startup' });
-  }
+  const base = entrar(papel, canal);
   const toolUseId = `fab${Date.now().toString(36)}${(seq++).toString(36)}`;
   emitir({ ...base, kind: 'prompt.submit' });
   emitir({ ...base, kind: 'tool.start', toolName: 'IA', toolUseId, detail: tarefa.slice(0, 100) });
@@ -72,7 +87,7 @@ export async function trabalhando<T>(papel: Papel, canal: string, tarefa: string
     return r;
   } catch (e) {
     // o motivo vai para o registro do servidor (Railway): sem isso o painel só mostra "IA falhou"
-    console.error(`[agente] ${p.nome} (${projectName}) falhou em "${tarefa.slice(0, 60)}": ${String((e as Error)?.message ?? e).replace(/(sk-[A-Za-z0-9_-]{6})[A-Za-z0-9_-]+/g, '$1…').slice(0, 400)}`);
+    console.error(`[agente] ${p.nome} (${base.projectName}) falhou em "${tarefa.slice(0, 60)}": ${String((e as Error)?.message ?? e).replace(/(sk-[A-Za-z0-9_-]{6})[A-Za-z0-9_-]+/g, '$1…').slice(0, 400)}`);
     emitir({ ...base, kind: 'tool.error', toolName: 'IA', toolUseId, errorKind: 'failed' });
     emitir({ ...base, kind: 'turn.stop' });
     throw e;

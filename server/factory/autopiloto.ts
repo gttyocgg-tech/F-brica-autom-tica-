@@ -19,6 +19,7 @@
 // Tentativas e esperas ficam em memória: reiniciar o servidor zera, o que só faz tentar de novo.
 // ============================================================
 import { pool } from './db.ts';
+import { chegarEquipe } from '../presenca.ts';
 
 const NS = 4711;
 const LOCK_KEY = 90_210;
@@ -407,7 +408,9 @@ export async function volta(mem: Memoria, acoes: Acoes = acoesPadrao): Promise<v
     const { rows } = await c.query<{ ok: boolean }>(`SELECT pg_try_advisory_lock($1, $2) AS ok`, [NS, LOCK_KEY]);
     if (!rows[0]?.ok) return;
     try {
-      const { rows: canais } = await pool.query<{ id: string }>(`SELECT id FROM channels WHERE active ORDER BY created_at`);
+      const { rows: canais } = await pool.query<{ id: string; name: string }>(`SELECT id, name FROM channels WHERE active ORDER BY created_at`);
+      // a equipe de cada canal fica no escritório (depois de um deploy, volta sozinha)
+      for (const canal of canais) chegarEquipe(canal.name);
       for (const canal of canais) await voltaCanal(canal.id, mem, acoes).catch((e: unknown) => console.error(`[autopiloto] canal ${canal.id.slice(0, 8)}: ${(e as Error).message}`));
     } finally {
       await c.query(`SELECT pg_advisory_unlock($1, $2)`, [NS, LOCK_KEY]).catch(() => {});

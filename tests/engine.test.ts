@@ -911,3 +911,38 @@ describe('OfficeEngine — review regressions', () => {
     expect(sub(engine, `s${DESK_COUNT - 1}`).deskIndex).toBe(-1);
   });
 });
+
+describe('OfficeEngine — equipe da fábrica (residentes)', () => {
+  const fab = (sid: string, kind: NormalizedEvent['kind'], ts: number, extra: Partial<NormalizedEvent> = {}): NormalizedEvent =>
+    ({ provider: 'claude-code', kind, ts, sessionId: sid, projectPath: '/fabrica/Canal', projectName: 'Canal', ...extra });
+
+  it('não some por inatividade nem vira "unknown" no meio de um trabalho longo', () => {
+    const { engine } = setup();
+    engine.ingest(fab('fab-designer', 'session.start', T0, { reason: 'startup' }));
+    engine.ingest(fab('fab-roteirista', 'session.start', T0, { reason: 'startup' }));
+    engine.ingest(fab('fab-roteirista', 'prompt.submit', T0 + 1));
+    engine.tick(T0 + DEFAULT_ENGINE_OPTIONS.inactiveRemoveMs * 2);
+    expect(engine.getAgent('claude-code:fab-designer')?.state).toBe('available');
+    expect(engine.getAgent('claude-code:fab-roteirista')?.state).toBe('working');
+  });
+
+  it('quem começa a trabalhar sem mesa pega o PC de quem está parado', () => {
+    const { engine } = setup();
+    for (let i = 0; i < DESK_COUNT + 2; i++) engine.ingest(fab(`fab-${i}`, 'session.start', T0 + i, { reason: 'startup' }));
+    const semMesa = engine.getAgent(`claude-code:fab-${DESK_COUNT + 1}`)!;
+    expect(semMesa.deskIndex).toBe(-1);
+    engine.ingest(fab(`fab-${DESK_COUNT + 1}`, 'prompt.submit', T0 + 100));
+    const agora = engine.getAgent(`claude-code:fab-${DESK_COUNT + 1}`)!;
+    expect(agora.state).toBe('working');
+    expect(agora.deskIndex).toBeGreaterThanOrEqual(0);
+    // quem cedeu a mesa estava parado e foi para o sofá
+    expect(engine.getAgent('claude-code:fab-0')!.deskIndex).toBe(-1);
+  });
+
+  it('agentes comuns (fora da fábrica) continuam sumindo por inatividade', () => {
+    const { engine } = setup();
+    engine.ingest(ev('session.start', T0, { reason: 'startup' }));
+    engine.tick(T0 + DEFAULT_ENGINE_OPTIONS.inactiveRemoveMs + 1);
+    expect(engine.getAgent(MAIN)).toBeUndefined();
+  });
+});

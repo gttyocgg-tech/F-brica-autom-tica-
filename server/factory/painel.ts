@@ -84,7 +84,7 @@ export async function criarCanal(b: Record<string, unknown>, equipe: Equipe = eq
     const ja = await c.query<{ id: string }>(`SELECT id FROM channels WHERE lower(name) = lower($1) AND active LIMIT 1`, [nome]);
     if (ja.rows[0]) return ja.rows[0].id;
     nova = true;
-    return (await c.query<{ id: string }>(`INSERT INTO channels (name, niche) VALUES ($1, $2) RETURNING id`, [nome, nicho || null])).rows[0].id;
+    return (await c.query<{ id: string }>(`INSERT INTO channels (name, niche, do_zero) VALUES ($1, $2, $3) RETURNING id`, [nome, nicho || null, doZero])).rows[0].id;
   });
   if (vozId) await setVoice(id, { provider: 'elevenlabs', voiceId: vozId, rate: 1, pitch: 0, breathMs: 220 });
   // canal novo + chave de IA ligada: o Pauteiro já começa a buscar ideias (sem chave, o chat avisa quando você pedir)

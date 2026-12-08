@@ -26,7 +26,9 @@ const VOLTA_MS = 60_000;
 const PRIMEIRA_MS = 20_000;
 const MAX_TENTATIVAS = 3;
 const ESPERA_ERRO_MS = 10 * 60_000;
-const ESPERA_PAUTEIRO_MS = 6 * 3600_000;
+const ESPERA_PAUTEIRO_MS = 6 * 3600_000; // depois de um lote de ideias entregue
+const ESPERA_PAUTEIRO_FALHOU_MS = 10 * 60_000; // pedido que não trouxe ideias (IA fora, sem crédito)
+const ESPERA_DESIGNER_MS = 30 * 60_000;
 
 /** Estados em que o vídeo ainda está andando na esteira (o piloto cuida dele). */
 export const EM_ANDAMENTO = ['pauta', 'roteiro', 'assets', 'render', 'auditoria'] as const;
@@ -83,6 +85,15 @@ export interface Acoes {
   ideiaParaVideo: (canalId: string) => Promise<'criou' | 'esperando_voce' | 'sem_ideias'>;
   pedirIdeias: (canalId: string) => Promise<unknown>;
   avisar: (canalId: string, texto: string) => Promise<unknown>;
+  /** Ideias esperando você (propostas) ou já aprovadas e ainda não viraram vídeo. */
+  ideiasPendentes: (canalId: string) => Promise<number>;
+  /** O Pauteiro recebeu um pedido há pouco (ex.: o da criação do canal) e ainda pode estar trabalhando. */
+  pedidoRecente: (canalId: string) => Promise<boolean>;
+  temIa: () => Promise<boolean>;
+  temImagem: () => Promise<boolean>;
+  /** Canal criado do zero que ainda não tem foto de perfil e banner. */
+  precisaIdentidade: (canalId: string) => Promise<boolean>;
+  criarIdentidade: (canalId: string) => Promise<unknown>;
 }
 
 const acoesPadrao: Acoes = {
@@ -115,6 +126,28 @@ const acoesPadrao: Acoes = {
     await pool.query(`INSERT INTO chat_messages (channel_id, agent, role, text, meta) VALUES ($1,'mordomo','agente',$2,$3)`,
       [canalId, texto, JSON.stringify({ autopiloto: true })]);
   },
+  ideiasPendentes: async (canalId) => {
+    const { rows } = await pool.query<{ n: number }>(
+      `SELECT count(*)::int AS n FROM video_ideas WHERE channel_id = $1 AND status IN ('proposta','aprovada')`, [canalId]);
+    return rows[0]?.n ?? 0;
+  },
+  pedidoRecente: async (canalId) => {
+    const { rows } = await pool.query(
+      `SELECT 1 FROM chat_messages WHERE channel_id = $1 AND agent = 'pauteiro' AND role = 'user' AND created_at > now() - interval '3 minutes' LIMIT 1`, [canalId]);
+    return Boolean(rows[0]);
+  },
+  temIa: async () => Boolean(await (await import('./llm.ts')).provedor()),
+  temImagem: async () => (await import('./servicos.ts')).temImagem(),
+  precisaIdentidade: async (canalId) => {
+    const { rows } = await pool.query(
+      `SELECT 1 FROM channels c WHERE c.id = $1 AND c.do_zero AND NOT EXISTS (SELECT 1 FROM channel_branding b WHERE b.channel_id = c.id)`, [canalId]);
+    return Boolean(rows[0]);
+  },
+  criarIdentidade: async (canalId) => {
+    const { estadoDe, iniciarIdentidade } = await import('./identidade.ts');
+    if (estadoDe(canalId)?.estado === 'gerando') return;
+    await iniciarIdentidade(canalId);
+  },
 };
 
 const ligado = () => process.env.FABRICA_AUTOPILOTO !== '0';
@@ -130,6 +163,47 @@ export class Memoria {
   pulados = new Set<string>();
   avisados = new Set<string>();
   ultimoPedido = new Map<string, number>();
+  proximoPedido = new Map<string, number>();
+  proximoDesigner = new Map<string, number>();
+}
+
+/**
+ * O Pauteiro manda ideias sozinho: sempre que o canal não tem ideia esperando você nem aprovada,
+ * ele pede um lote (com ou sem voz no canal). Sem IA ligada, avisa uma vez no chat e tenta de novo
+ * assim que uma API aparecer (sem reiniciar o servidor). Pedido que não trouxe ideias tenta de novo
+ * em 10 min; lote entregue e todo descartado, em 6 h.
+ */
+export async function garantirIdeias(canalId: string, mem: Memoria, acoes: Acoes, agora = Date.now()): Promise<'pediu' | 'tem_ideias' | 'sem_ia' | 'esperando'> {
+  if ((await acoes.ideiasPendentes(canalId)) > 0) return 'tem_ideias';
+  if ((mem.proximoPedido.get(canalId) ?? 0) > agora) return 'esperando';
+  if (await acoes.pedidoRecente(canalId)) return 'esperando';
+  if (!(await acoes.temIa())) {
+    if (!mem.avisados.has(`ia:${canalId}`)) {
+      mem.avisados.add(`ia:${canalId}`);
+      await acoes.avisar(canalId, 'O Pauteiro está pronto para mandar ideias, mas ainda não há nenhuma API de IA ligada. Cadastre uma em "APIs de IA dos agentes" (barra lateral) ou ponha a GEMINI_API_KEY na Railway: assim que ela aparecer, ele começa sozinho.').catch(() => {});
+    }
+    return 'sem_ia';
+  }
+  mem.avisados.delete(`ia:${canalId}`);
+  mem.ultimoPedido.set(canalId, agora);
+  mem.proximoPedido.set(canalId, agora + ESPERA_PAUTEIRO_FALHOU_MS);
+  await acoes.pedirIdeias(canalId);
+  if ((await acoes.ideiasPendentes(canalId)) > 0) {
+    mem.proximoPedido.set(canalId, agora + ESPERA_PAUTEIRO_MS);
+    console.log(`[autopiloto] Pauteiro mandou ideias no canal ${canalId.slice(0, 8)}`);
+  } else {
+    console.error(`[autopiloto] Pauteiro não conseguiu ideias no canal ${canalId.slice(0, 8)}; tenta de novo em 10 min`);
+  }
+  return 'pediu';
+}
+
+/** O Designer faz foto de perfil e banner do canal novo assim que houver API de imagem. */
+export async function garantirIdentidade(canalId: string, mem: Memoria, acoes: Acoes, agora = Date.now()): Promise<boolean> {
+  if ((mem.proximoDesigner.get(canalId) ?? 0) > agora) return false;
+  if (!(await acoes.precisaIdentidade(canalId)) || !(await acoes.temImagem())) return false;
+  mem.proximoDesigner.set(canalId, agora + ESPERA_DESIGNER_MS);
+  await acoes.criarIdentidade(canalId);
+  return true;
 }
 
 async function lerCanal(canalId: string) {
@@ -147,6 +221,8 @@ async function lerCanal(canalId: string) {
 
 /** Uma volta num canal. Devolve o passo decidido (para log e testes). */
 export async function voltaCanal(canalId: string, mem: Memoria, acoes: Acoes = acoesPadrao, agora = Date.now()): Promise<Passo> {
+  await garantirIdentidade(canalId, mem, acoes, agora).catch((e: unknown) => console.error(`[autopiloto] designer (${canalId.slice(0, 8)}): ${(e as Error).message}`));
+  await garantirIdeias(canalId, mem, acoes, agora).catch((e: unknown) => console.error(`[autopiloto] pauteiro (${canalId.slice(0, 8)}): ${(e as Error).message}`));
   const estado = await lerCanal(canalId);
   const passo = decidir({ ...estado, limiteDia: limiteDia(), pulados: mem.pulados });
   const chave = 'videoId' in passo ? passo.videoId : canalId;
@@ -175,11 +251,7 @@ export async function voltaCanal(canalId: string, mem: Memoria, acoes: Acoes = a
         await acoes.auditar(passo.videoId);
         break;
       case 'nova_ideia': {
-        const r = await acoes.ideiaParaVideo(canalId);
-        if (r === 'sem_ideias' && (mem.ultimoPedido.get(canalId) ?? 0) + ESPERA_PAUTEIRO_MS < agora) {
-          mem.ultimoPedido.set(canalId, agora);
-          await acoes.pedirIdeias(canalId);
-        }
+        await acoes.ideiaParaVideo(canalId); // sem ideia aprovada: espera você aprovar (o Pauteiro já cuidou de mandar)
         break;
       }
       case 'esperar':
@@ -228,6 +300,12 @@ export async function volta(mem: Memoria, acoes: Acoes = acoesPadrao): Promise<v
 /** Liga o piloto. Devolve a função que desliga. */
 export function iniciarAutopiloto(): () => void {
   const mem = new Memoria();
+  void (async () => {
+    const { ias } = await import('./llm.ts');
+    const { fontesDeImagem, fontesDeVoz } = await import('./servicos.ts');
+    const nomes = (l: { nome: string }[]) => (l.length ? l.map((x) => x.nome).join(' → ') : 'NENHUMA');
+    console.log(`[autopiloto] ligado. Texto: ${nomes(await ias())} | Imagens: ${nomes(await fontesDeImagem())} | Narração: ${nomes(await fontesDeVoz())}`);
+  })().catch(() => {});
   const rodar = () => void volta(mem).catch((e: unknown) => console.error(`[autopiloto] ${(e as Error).message}`));
   const primeira = setTimeout(rodar, PRIMEIRA_MS);
   const timer = setInterval(rodar, VOLTA_MS);

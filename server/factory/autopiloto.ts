@@ -38,10 +38,14 @@ export interface VideoInfo {
   estado: string;
   producao: 'running' | 'done' | 'failed' | null;
   producoesFalhas: number;
+  /** Só para vídeos em "roteiro": em que pé está a revisão do Auditor. */
+  roteiro?: 'escrever' | 'revisar' | 'corrigir' | 'aprovado' | 'parado';
 }
 
 export type Passo =
   | { tipo: 'roteiro'; videoId: string }
+  | { tipo: 'revisar_roteiro'; videoId: string }
+  | { tipo: 'corrigir_roteiro'; videoId: string }
   | { tipo: 'produzir'; videoId: string }
   | { tipo: 'auditar'; videoId: string }
   | { tipo: 'esperar'; videoId: string; motivo: string }
@@ -63,6 +67,13 @@ export function decidir(o: {
   const v = vivos[0];
   if (v) {
     if (v.estado === 'pauta') return { tipo: 'roteiro', videoId: v.id };
+    // o roteiro só segue para a produção depois que o Auditor aprova
+    if (v.estado === 'roteiro' && v.roteiro && v.roteiro !== 'aprovado') {
+      if (v.roteiro === 'escrever') return { tipo: 'roteiro', videoId: v.id };
+      if (v.roteiro === 'revisar') return { tipo: 'revisar_roteiro', videoId: v.id };
+      if (v.roteiro === 'corrigir') return { tipo: 'corrigir_roteiro', videoId: v.id };
+      return { tipo: 'esperar', videoId: v.id, motivo: 'roteiro parado no Auditor' };
+    }
     if (v.estado === 'roteiro' || v.estado === 'assets') {
       if (!o.temVoz) return { tipo: 'esperar', videoId: v.id, motivo: 'canal sem voz' };
       if (v.producao === 'running') return { tipo: 'esperar', videoId: v.id, motivo: 'produção rodando' };
@@ -80,6 +91,20 @@ export function decidir(o: {
 /** As ações de verdade (trocáveis nos testes). */
 export interface Acoes {
   roteiro: (videoId: string) => Promise<unknown>;
+  revisarRoteiro: (videoId: string) => Promise<unknown>;
+  corrigirRoteiro: (videoId: string) => Promise<unknown>;
+  avisarRoteiroParado: (videoId: string) => Promise<unknown>;
+  situacaoRoteiro: (videoId: string) => Promise<NonNullable<VideoInfo['roteiro']>>;
+  /** Modelagem: 'falta' (sem DNA), 'pronto', ou 'trabalhando'. */
+  dna: (canalId: string) => Promise<'falta' | 'pronto' | 'trabalhando'>;
+  /** DNA mais velho que 7 dias (a Modelagem atualiza os campeões). */
+  dnaVelho: (canalId: string) => Promise<boolean>;
+  modelar: (canalId: string) => Promise<unknown>;
+  /** Canal sem voz, com estilo de voz escolhido e sem amostras ainda. */
+  precisaAmostrasVoz: (canalId: string) => Promise<boolean>;
+  gerarAmostrasVoz: (canalId: string) => Promise<unknown>;
+  /** Último lote de ideias entregue (ms) ou null. */
+  ultimoLoteIdeias: (canalId: string) => Promise<number | null>;
   produzir: (videoId: string) => Promise<unknown>;
   auditar: (videoId: string) => Promise<unknown>;
   ideiaParaVideo: (canalId: string) => Promise<'criou' | 'esperando_voce' | 'sem_ideias'>;
@@ -97,7 +122,33 @@ export interface Acoes {
 }
 
 const acoesPadrao: Acoes = {
-  roteiro: async (videoId) => (await import('./agentes.ts')).escreverRoteiro(videoId),
+  roteiro: async (videoId) => (await import('./roteiro.ts')).escreverRoteiroCompleto(videoId),
+  revisarRoteiro: async (videoId) => (await import('./roteiro.ts')).revisarRoteiro(videoId),
+  corrigirRoteiro: async (videoId) => (await import('./roteiro.ts')).corrigirRoteiro(videoId),
+  avisarRoteiroParado: async (videoId) => (await import('./roteiro.ts')).avisarRoteiroParado(videoId),
+  situacaoRoteiro: async (videoId) => (await import('./roteiro.ts')).situacaoRoteiro(videoId),
+  dna: async (canalId) => {
+    const { estadoModelagem } = await import('./modelagem.ts');
+    if (estadoModelagem(canalId)?.estado === 'trabalhando') return 'trabalhando';
+    const { rows } = await pool.query(`SELECT 1 FROM channel_dna WHERE channel_id = $1 LIMIT 1`, [canalId]);
+    return rows[0] ? 'pronto' : 'falta';
+  },
+  dnaVelho: async (canalId) => {
+    const { rows } = await pool.query(`SELECT 1 FROM channel_dna WHERE channel_id = $1 GROUP BY channel_id HAVING max(created_at) < now() - interval '7 days'`, [canalId]);
+    return Boolean(rows[0]);
+  },
+  modelar: async (canalId) => { void (await import('./modelagem.ts')).iniciarModelagem(canalId); },
+  precisaAmostrasVoz: async (canalId) => {
+    const { rows } = await pool.query(
+      `SELECT 1 FROM channels c WHERE c.id = $1 AND coalesce(c.voz_estilo, '') <> '' AND jsonb_array_length(c.voz_amostras) = 0
+          AND NOT EXISTS (SELECT 1 FROM voice_profiles v WHERE v.channel_id = c.id)`, [canalId]);
+    return Boolean(rows[0]);
+  },
+  gerarAmostrasVoz: async (canalId) => (await import('./voz-amostras.ts')).gerarAmostras(canalId),
+  ultimoLoteIdeias: async (canalId) => {
+    const { rows } = await pool.query<{ t: Date | null }>(`SELECT max(created_at) AS t FROM video_ideas WHERE channel_id = $1 AND source_url IS NULL`, [canalId]);
+    return rows[0]?.t ? rows[0].t.getTime() : null;
+  },
   produzir: async (videoId) => {
     const { iniciarProducao } = await import('./producao.ts');
     const { pronta } = await iniciarProducao(videoId);
@@ -133,7 +184,7 @@ const acoesPadrao: Acoes = {
   },
   pedidoRecente: async (canalId) => {
     const { rows } = await pool.query(
-      `SELECT 1 FROM chat_messages WHERE channel_id = $1 AND agent = 'pauteiro' AND role = 'user' AND created_at > now() - interval '3 minutes' LIMIT 1`, [canalId]);
+      `SELECT 1 FROM chat_messages WHERE channel_id = $1 AND agent = 'pauteiro' AND role = 'voce' AND created_at > now() - interval '3 minutes' LIMIT 1`, [canalId]);
     return Boolean(rows[0]);
   },
   temIa: async () => Boolean(await (await import('./llm.ts')).provedor()),
@@ -165,6 +216,55 @@ export class Memoria {
   ultimoPedido = new Map<string, number>();
   proximoPedido = new Map<string, number>();
   proximoDesigner = new Map<string, number>();
+  proximaModelagem = new Map<string, number>();
+  proximaVoz = new Map<string, number>();
+}
+
+/* --------------------------------- horários -------------------------------- */
+// O escritório segue o horário de Brasília. Quem entra quando:
+// - Modelagem: assim que o canal nasce; depois, toda segunda às 3h, atualiza os campeões do canal de referência
+// - Designer (perfil e banner) e Mordomo (amostras de voz): logo depois do DNA pronto
+// - Pauteiro: o primeiro lote sai assim que o DNA fica pronto; depois, um lote por dia às 8h se não houver ideia esperando você
+// - Roteirista, Auditor, Narrador, Designer (cenas e capa) e Editor: o dia todo, um vídeo de cada vez por canal
+export const FUSO = 'America/Sao_Paulo';
+export const horaPauteiro = () => Math.max(0, Math.min(23, Number(process.env.FABRICA_HORA_PAUTEIRO ?? 8)));
+export function horaLocal(agora: number): { hora: number; dia: string; semana: number } {
+  const p = new Intl.DateTimeFormat('en-CA', { timeZone: FUSO, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', hour12: false, weekday: 'short' }).formatToParts(new Date(agora));
+  const g = (t: string) => p.find((x) => x.type === t)?.value ?? '';
+  return { hora: Number(g('hour')) % 24, dia: `${g('year')}-${g('month')}-${g('day')}`, semana: ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].indexOf(g('weekday')) };
+}
+
+/** Modelagem: faz o DNA quando falta; toda segunda de madrugada atualiza. Devolve se o DNA já está pronto. */
+export async function garantirModelagem(canalId: string, mem: Memoria, acoes: Acoes, agora = Date.now()): Promise<'pronto' | 'trabalhando' | 'sem_ia' | 'falhou'> {
+  const estado = await acoes.dna(canalId);
+  if (estado === 'trabalhando') return 'trabalhando';
+  if ((mem.proximaModelagem.get(canalId) ?? 0) > agora) return estado === 'pronto' ? 'pronto' : 'falhou';
+  if (estado === 'pronto') {
+    const h = horaLocal(agora);
+    if (h.semana === 1 && h.hora >= 3 && h.hora < 6 && (await acoes.dnaVelho(canalId))) {
+      mem.proximaModelagem.set(canalId, agora + 6 * 3600_000);
+      await acoes.modelar(canalId);
+    }
+    return 'pronto';
+  }
+  if (!(await acoes.temIa())) return 'sem_ia';
+  mem.proximaModelagem.set(canalId, agora + ESPERA_DESIGNER_MS);
+  await acoes.modelar(canalId);
+  return 'trabalhando';
+}
+
+/** Mordomo: amostras de voz no estilo que você escolheu, quando o canal ainda não tem voz. */
+export async function garantirAmostrasVoz(canalId: string, mem: Memoria, acoes: Acoes, agora = Date.now()): Promise<boolean> {
+  if ((mem.proximaVoz.get(canalId) ?? 0) > agora) return false;
+  if (!(await acoes.precisaAmostrasVoz(canalId))) return false;
+  mem.proximaVoz.set(canalId, agora + 60 * 60_000);
+  await acoes.gerarAmostrasVoz(canalId).catch(async (e: unknown) => {
+    if (!mem.avisados.has(`vozam:${canalId}`)) {
+      mem.avisados.add(`vozam:${canalId}`);
+      await acoes.avisar(canalId, `Não consegui gerar as amostras de voz: ${(e as Error).message.slice(0, 200)}. Tento de novo em 1 hora.`).catch(() => {});
+    }
+  });
+  return true;
 }
 
 /**
@@ -176,6 +276,12 @@ export class Memoria {
 export async function garantirIdeias(canalId: string, mem: Memoria, acoes: Acoes, agora = Date.now()): Promise<'pediu' | 'tem_ideias' | 'sem_ia' | 'esperando'> {
   if ((await acoes.ideiasPendentes(canalId)) > 0) return 'tem_ideias';
   if ((mem.proximoPedido.get(canalId) ?? 0) > agora) return 'esperando';
+  // depois do primeiro lote, o Pauteiro entra uma vez por dia (FABRICA_HORA_PAUTEIRO, padrão 8h de Brasília)
+  const ultimo = await acoes.ultimoLoteIdeias(canalId);
+  if (ultimo !== null) {
+    const h = horaLocal(agora);
+    if (h.hora < horaPauteiro() || horaLocal(ultimo).dia === h.dia) return 'esperando';
+  }
   if (await acoes.pedidoRecente(canalId)) return 'esperando';
   if (!(await acoes.temIa())) {
     if (!mem.avisados.has(`ia:${canalId}`)) {
@@ -206,7 +312,7 @@ export async function garantirIdentidade(canalId: string, mem: Memoria, acoes: A
   return true;
 }
 
-async function lerCanal(canalId: string) {
+async function lerCanal(canalId: string, acoes: Acoes) {
   const { rows: vz } = await pool.query(`SELECT 1 FROM voice_profiles WHERE channel_id = $1`, [canalId]);
   const { rows: videos } = await pool.query<VideoInfo>(
     `SELECT v.id, v.state AS estado,
@@ -216,14 +322,22 @@ async function lerCanal(canalId: string) {
       ORDER BY v.created_at, v.id`, [canalId, [...EM_ANDAMENTO]]);
   const { rows: hoje } = await pool.query<{ n: number }>(
     `SELECT count(*)::int AS n FROM videos WHERE channel_id = $1 AND created_at > now() - interval '24 hours'`, [canalId]);
+  for (const v of videos) if (v.estado === 'roteiro') v.roteiro = await acoes.situacaoRoteiro(v.id);
   return { temVoz: Boolean(vz[0]), videos, criadosHoje: hoje[0]?.n ?? 0 };
 }
 
 /** Uma volta num canal. Devolve o passo decidido (para log e testes). */
 export async function voltaCanal(canalId: string, mem: Memoria, acoes: Acoes = acoesPadrao, agora = Date.now()): Promise<Passo> {
-  await garantirIdentidade(canalId, mem, acoes, agora).catch((e: unknown) => console.error(`[autopiloto] designer (${canalId.slice(0, 8)}): ${(e as Error).message}`));
-  await garantirIdeias(canalId, mem, acoes, agora).catch((e: unknown) => console.error(`[autopiloto] pauteiro (${canalId.slice(0, 8)}): ${(e as Error).message}`));
-  const estado = await lerCanal(canalId);
+  const log = (quem: string) => (e: unknown) => { console.error(`[autopiloto] ${quem} (${canalId.slice(0, 8)}): ${(e as Error).message}`); return 'falhou' as const; };
+  // 1. Modelagem primeiro: sem DNA, ninguém começa (se ela falhar, os outros seguem com o nicho)
+  const dna = await garantirModelagem(canalId, mem, acoes, agora).catch(log('modelagem'));
+  if (dna === 'trabalhando') return { tipo: 'nada', motivo: 'Modelagem fazendo o DNA do canal' };
+  // 2. Designer (perfil e banner) e Mordomo (amostras de voz)
+  await garantirIdentidade(canalId, mem, acoes, agora).catch(log('designer'));
+  await garantirAmostrasVoz(canalId, mem, acoes, agora).catch(log('mordomo'));
+  // 3. Pauteiro
+  await garantirIdeias(canalId, mem, acoes, agora).catch(log('pauteiro'));
+  const estado = await lerCanal(canalId, acoes);
   const passo = decidir({ ...estado, limiteDia: limiteDia(), pulados: mem.pulados });
   const chave = 'videoId' in passo ? passo.videoId : canalId;
   if ((mem.esperaAte.get(chave) ?? 0) > agora) return { tipo: 'nada', motivo: 'esperando para tentar de novo' };
@@ -242,6 +356,8 @@ export async function voltaCanal(canalId: string, mem: Memoria, acoes: Acoes = a
   try {
     switch (passo.tipo) {
       case 'roteiro': await acoes.roteiro(passo.videoId); break;
+      case 'revisar_roteiro': await acoes.revisarRoteiro(passo.videoId); break;
+      case 'corrigir_roteiro': await acoes.corrigirRoteiro(passo.videoId); break;
       case 'produzir':
         await acoes.produzir(passo.videoId);
         mem.esperaAte.set(passo.videoId, agora + 5 * 60_000); // dá tempo da produção andar antes de olhar de novo
@@ -255,6 +371,11 @@ export async function voltaCanal(canalId: string, mem: Memoria, acoes: Acoes = a
         break;
       }
       case 'esperar':
+        if (passo.motivo === 'roteiro parado no Auditor' && !mem.avisados.has(`rot:${passo.videoId}`)) {
+          mem.avisados.add(`rot:${passo.videoId}`);
+          mem.pulados.add(passo.videoId);
+          await acoes.avisarRoteiroParado(passo.videoId);
+        }
         if (passo.motivo === 'produção falhou demais' && !mem.avisados.has(passo.videoId)) {
           mem.avisados.add(passo.videoId);
           mem.pulados.add(passo.videoId);

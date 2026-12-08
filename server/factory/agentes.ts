@@ -11,7 +11,7 @@ import { pool, tx } from './db.ts';
 import { llm as llmPadrao, lerJson, LlmError, type Llm, type Msg } from './llm.ts';
 import { templatePadrao } from './painel.ts';
 
-export const AGENTES = ['designer', 'pauteiro', 'roteirista', 'narrador', 'editor', 'auditor', 'publicador', 'mordomo'] as const;
+export const AGENTES = ['modelagem', 'designer', 'pauteiro', 'roteirista', 'narrador', 'editor', 'auditor', 'publicador', 'mordomo'] as const;
 export type Agente = (typeof AGENTES)[number];
 export const ehAgente = (x: unknown): x is Agente => typeof x === 'string' && (AGENTES as readonly string[]).includes(x);
 
@@ -20,6 +20,7 @@ export class AgenteError extends Error {
 }
 
 const PERSONAS: Record<Agente, string> = {
+  modelagem: 'Modelagem: desmonta o canal de referência (títulos, capas, cenas, personagens, edição, som e roteiro) e entrega o DNA do canal para todos os agentes.',
   designer: 'Designer: cuida de capas, banners e imagens dos vídeos (licença das imagens, estilo visual do canal).',
   pauteiro: 'Pauteiro: pesquisa nicho e propõe ideias de vídeo.',
   roteirista: 'Roteirista: escreve roteiros narrados (gancho, desenvolvimento, fontes) e corrige pontos do Auditor.',
@@ -105,39 +106,85 @@ async function ideiasDeLinks(canalId: string, texto: string, links: string[], ti
   return criadas;
 }
 
-interface IdeiaLlm { titulo?: unknown; gancho?: unknown }
+interface IdeiaLlm { titulo?: unknown; gancho?: unknown; molde?: unknown; baseada_em?: unknown; por_que?: unknown }
 
-async function gerarIdeias(canalId: string, canalNome: string, pedido: string, llm: Llm) {
+/** O que está bombando agora: títulos novos do canal de referência e a busca do YouTube no tema. */
+export type Pesquisa = (canalId: string, temas: string[]) => Promise<string>;
+export const pesquisaPadrao: Pesquisa = async (canalId, temas) => {
+  const yt = await import('./youtube-publico.ts');
+  const { rows } = await pool.query<{ ref_canais: string | null }>(`SELECT ref_canais FROM channels WHERE id = $1`, [canalId]);
+  const partes: string[] = [];
+  for (const u of (rows[0]?.ref_canais ?? '').split(/[\n,;\s]+/).filter((x) => yt.linkDoCanal(x)).slice(0, 2)) {
+    try {
+      const c = await yt.lerCanalPublico(u);
+      partes.push(`Últimos vídeos de "${c.nome}" (views, vezes a média):\n${yt.foraDaCurva(c.videos).slice(0, 15).map((v) => `- "${v.titulo}" — ${v.views ?? '?'} (${v.vezes}x)${v.quando ? `, ${v.quando}` : ''}`).join('\n')}`);
+    } catch { /* sem a página do canal agora: segue com o DNA */ }
+  }
+  for (const t of temas.slice(0, 3)) {
+    try {
+      const vs = await yt.buscarNoYoutube(t);
+      partes.push(`Busca do YouTube por "${t}" (o que aparece e quantas views):\n${vs.slice(0, 12).map((v) => `- "${v.titulo}" — ${v.views ?? '?'} views${v.quando ? `, ${v.quando}` : ''}`).join('\n')}`);
+    } catch { /* busca fora do ar: segue */ }
+  }
+  return partes.join('\n\n');
+};
+
+async function gerarIdeias(canalId: string, canalNome: string, pedido: string, llm: Llm, pesquisa: Pesquisa) {
+  const { dnaAtual, briefing } = await import('./dna.ts');
   const { rows: ja } = await pool.query<{ title: string; status: string }>(
-    `SELECT title, status FROM video_ideas WHERE channel_id = $1 ORDER BY created_at DESC LIMIT 80`, [canalId]);
-  const evitar = ja.map((i) => `- ${i.title}${i.status === 'rejeitada' ? ' (o usuário não gostou)' : ''}`).join('\n') || '(nenhuma ainda)';
+    `SELECT title, status FROM video_ideas WHERE channel_id = $1 ORDER BY created_at DESC LIMIT 120`, [canalId]);
+  const { rows: cn } = await pool.query<{ niche: string | null; minutos: number | null }>(`SELECT niche, minutos FROM channels WHERE id = $1`, [canalId]);
+  const evitar = ja.map((i) => `- ${i.title}${i.status === 'rejeitada' ? ' (o dono NÃO gostou: evite esse caminho)' : ''}`).join('\n') || '(nenhuma ainda)';
   const hist = await historico(canalId, 'pauteiro', 8);
+  const dna = await dnaAtual(canalId);
+  const temas = [cn[0]?.niche ?? '', ...(dna?.dna.titulos.formulas.slice(0, 2).map((f) => f.exemplo) ?? [])].filter(Boolean);
+  const achados = await pesquisa(canalId, temas).catch(() => '');
+  const minutos = cn[0]?.minutos ?? 10;
   const system =
     `${sistemaBase('pauteiro', canalNome)}\n\n` +
-    'Responda SOMENTE em JSON no formato {"comentario": "uma ou duas frases curtas para o usuário", "ideias": [{"titulo": "...", "gancho": "uma frase sobre o que o vídeo mostra"}]}. ' +
-    'Devolva exatamente 10 ideias NOVAS, diferentes entre si, com título de até 90 caracteres que desperte curiosidade, adequadas ao canal e a um vídeo narrado de 8 a 12 minutos. ' +
-    `Se o usuário pedir um tema ou disser o que não gostou, siga o pedido.\n\nIdeias que já foram propostas (não repita):\n${evitar}`;
+    'Você é um pauteiro de canal viral. Sua ideia só presta se ela tiver a MESMA fórmula dos vídeos que explodiram no canal de referência, com uma situação NOVA. ' +
+    'Exemplo de como pensar: se o campeão é "Preso no Carro 306 por 100 dias", boas ideias trocam o lugar, a ameaça ou a virada mantendo o molde ("Preso num Elevador no Apocalipse Zumbi do Dia 1 ao Dia 100"); ideia genérica ("Como sobreviver a zumbis") é proibida.\n' +
+    `Cada ideia: título no molde, até ${dna?.dna.titulos.tamanhoMedio ? Math.round(dna.dna.titulos.tamanhoMedio * 1.15) : 90} caracteres; gancho (o que o vídeo mostra e a virada que prende); qual molde usou; em qual vídeo campeão se baseou; por que vai viralizar agora. Vídeo de ${minutos} minutos.\n\n` +
+    (dna ? `DNA DO CANAL (feito pela Modelagem):\n${briefing(dna.dna, 'pauteiro')}\n\n` : 'Ainda não há DNA do canal: use o nicho e a pesquisa abaixo e avise no comentário que as ideias melhoram quando a Modelagem terminar.\n\n') +
+    (achados ? `PESQUISA DE AGORA NO YOUTUBE:\n${achados}\n\n` : '') +
+    `Ideias que já foram propostas (não repita nem faça parecidas):\n${evitar}\n\n` +
+    'Responda SOMENTE em JSON: {"comentario":"uma ou duas frases para o dono","ideias":[{"titulo":"","gancho":"","molde":"","baseada_em":"título do campeão","por_que":""}]}. Devolva 14 ideias.';
   const bruto = await llm(system, [...hist, { role: 'user', text: pedido }], { json: true });
   const j = lerJson(bruto) as { comentario?: unknown; ideias?: unknown };
   const vistos = new Set(ja.map((i) => i.title.toLowerCase()));
-  const novas: { titulo: string; gancho: string }[] = [];
+  const candidatas: { titulo: string; gancho: string; molde: string; base: string; porQue: string }[] = [];
   for (const i of (Array.isArray(j.ideias) ? j.ideias : []) as IdeiaLlm[]) {
     const titulo = typeof i.titulo === 'string' ? i.titulo.trim().slice(0, 100) : '';
     if (titulo.length < 3 || vistos.has(titulo.toLowerCase())) continue;
     vistos.add(titulo.toLowerCase());
-    novas.push({ titulo, gancho: typeof i.gancho === 'string' ? i.gancho.trim().slice(0, 300) : '' });
-    if (novas.length === 10) break;
+    const s = (v: unknown, n: number) => (typeof v === 'string' ? v.trim().slice(0, n) : '');
+    candidatas.push({ titulo, gancho: s(i.gancho, 400), molde: s(i.molde, 120), base: s(i.baseada_em, 120), porQue: s(i.por_que, 300) });
   }
-  if (novas.length < 3) throw new LlmError('FAILED', 'o Pauteiro não conseguiu montar ideias desta vez; tente de novo');
+  // editor-chefe: nota de 0 a 10 para cada ideia contra o DNA; só passa o que é forte
+  let notas = new Map<number, { nota: number; motivo: string }>();
+  if (candidatas.length && dna) {
+    try {
+      const critica = lerJson(await llm(
+        'Você é o editor-chefe de um canal viral. Dê nota de 0 a 10 para cada ideia: 10 = segue a fórmula dos campeões, tem situação nova e curiosa, título que dá vontade de clicar, não é genérica nem cópia. Seja duro.',
+        [{ role: 'user', text: `Campeões do canal de referência e fórmulas:\n${briefing(dna.dna, 'pauteiro')}\n\nIdeias:\n${candidatas.map((c, n) => `${n}. "${c.titulo}" — ${c.gancho}`).join('\n')}\n\nResponda SOMENTE em JSON: {"notas":[{"indice":0,"nota":0,"motivo":"curto"}]}` }], { json: true })) as { notas?: { indice?: number; nota?: number; motivo?: string }[] };
+      notas = new Map((critica.notas ?? []).filter((n) => typeof n.indice === 'number' && typeof n.nota === 'number').map((n) => [n.indice!, { nota: n.nota!, motivo: String(n.motivo ?? '').slice(0, 200) }]));
+    } catch { /* sem crítica: segue com todas */ }
+  }
+  const ordenadas = candidatas.map((c, n) => ({ ...c, nota: notas.get(n)?.nota ?? null, motivo: notas.get(n)?.motivo ?? '' }))
+    .filter((c) => c.nota === null || c.nota >= 7)
+    .sort((a, b) => (b.nota ?? 0) - (a.nota ?? 0))
+    .slice(0, 10);
+  if (ordenadas.length < 3) throw new LlmError('FAILED', 'o Pauteiro não conseguiu ideias fortes desta vez; tento de novo');
   const ids: string[] = [];
-  for (const n of novas) {
-    ids.push((await pool.query<{ id: string }>(`INSERT INTO video_ideas (channel_id, title, pitch) VALUES ($1,$2,$3) RETURNING id`, [canalId, n.titulo, n.gancho])).rows[0].id);
+  for (const n of ordenadas) {
+    const pitch = [n.gancho, n.molde && `Molde: ${n.molde}`, n.base && `Baseada em: "${n.base}"`, n.porQue && `Por que viraliza: ${n.porQue}`, n.nota !== null && `Nota do editor-chefe: ${n.nota}/10`].filter(Boolean).join('\n');
+    ids.push((await pool.query<{ id: string }>(`INSERT INTO video_ideas (channel_id, title, pitch) VALUES ($1,$2,$3) RETURNING id`, [canalId, n.titulo, pitch.slice(0, 1500)])).rows[0].id);
   }
-  const comentario = typeof j.comentario === 'string' && j.comentario.trim() ? j.comentario.trim().slice(0, 400) : `Aqui estão ${novas.length} ideias.`;
+  const comentario = typeof j.comentario === 'string' && j.comentario.trim() ? j.comentario.trim().slice(0, 400) : `Aqui estão ${ordenadas.length} ideias.`;
   return { comentario, ids };
 }
 
-export interface Deps { llm?: Llm; titular?: Titulador }
+export interface Deps { llm?: Llm; titular?: Titulador; pesquisa?: Pesquisa }
 
 export async function enviar(canalId: string, agente: Agente, texto: string, deps: Deps = {}) {
   const llm = deps.llm ?? llmPadrao;
@@ -159,7 +206,7 @@ export async function enviar(canalId: string, agente: Agente, texto: string, dep
 
   try {
     if (agente === 'pauteiro') {
-      const { comentario, ids } = await trabalhando('pauteiro', canal.nome, 'Buscando ideias de vídeo', () => gerarIdeias(canalId, canal.nome, limpo, llm));
+      const { comentario, ids } = await trabalhando('pauteiro', canal.nome, 'Buscando ideias de vídeo', () => gerarIdeias(canalId, canal.nome, limpo, llm, deps.pesquisa ?? pesquisaPadrao));
       const resp = await salvar(canalId, agente, 'agente', `${comentario}\n\nSão ${ids.length} ideias novas. Aprove as que gostar, descarte as outras, ou peça mais.`, { ideaIds: ids });
       return { minha, resposta: resp };
     }

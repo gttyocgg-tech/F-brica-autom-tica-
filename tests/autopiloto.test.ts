@@ -11,6 +11,15 @@ const v = (o: Partial<VideoInfo> & { id: string; estado: string }): VideoInfo =>
 const base = { temVoz: true, videos: [] as VideoInfo[], criadosHoje: 0, limiteDia: 1, pulados: new Set<string>() };
 
 describe('piloto automático: o que fazer em cada canal', () => {
+  it('roteiro só vai para a produção depois que o Auditor aprova', () => {
+    const r = (roteiro: VideoInfo['roteiro']) => decidir({ ...base, videos: [v({ id: 'x', estado: 'roteiro', roteiro })] });
+    expect(r('escrever')).toEqual({ tipo: 'roteiro', videoId: 'x' });
+    expect(r('revisar')).toEqual({ tipo: 'revisar_roteiro', videoId: 'x' });
+    expect(r('corrigir')).toEqual({ tipo: 'corrigir_roteiro', videoId: 'x' });
+    expect(r('parado')).toMatchObject({ tipo: 'esperar', motivo: 'roteiro parado no Auditor' });
+    expect(r('aprovado').tipo).not.toMatch(/roteiro/);
+  });
+
   it('canal novo, sem vídeo: transforma a próxima ideia em vídeo', () => {
     expect(decidir(base)).toEqual({ tipo: 'nova_ideia' });
   });
@@ -60,6 +69,7 @@ describe('piloto automático: Pauteiro e Designer começam sozinhos', () => {
       precisaIdentidade: vi.fn(async () => (o.precisa as boolean) ?? true),
       criarIdentidade: vi.fn(async () => {}),
       pedirIdeias: vi.fn(async () => { pendentes = (o.trazer as number) ?? 10; }),
+      ultimoLoteIdeias: vi.fn(async () => (o.ultimo as number | null) ?? null),
     };
     return a as unknown as Acoes & typeof a;
   };
@@ -89,6 +99,17 @@ describe('piloto automático: Pauteiro e Designer começam sozinhos', () => {
     await garantirIdeias('c', mem, a, 0);
     expect(await garantirIdeias('c', mem, a, 5 * 60_000)).toBe('esperando');
     expect(await garantirIdeias('c', mem, a, 11 * 60_000)).toBe('pediu');
+  });
+
+  it('depois do primeiro lote, o Pauteiro só volta uma vez por dia, a partir das 8h de Brasília', async () => {
+    const dia = Date.parse('2026-12-08T03:00:00Z'); // 00h em Brasília
+    const ontem = dia - 20 * 3600_000;
+    // 07h de Brasília: ainda não é hora
+    expect(await garantirIdeias('c', new Memoria(), fazer({ ultimo: ontem }), dia + 7 * 3600_000)).toBe('esperando');
+    // 09h: entra
+    expect(await garantirIdeias('c', new Memoria(), fazer({ ultimo: ontem }), dia + 9 * 3600_000)).toBe('pediu');
+    // já entregou hoje: espera amanhã
+    expect(await garantirIdeias('c', new Memoria(), fazer({ ultimo: dia + 8.5 * 3600_000 }), dia + 15 * 3600_000)).toBe('esperando');
   });
 
   it('não pede de novo enquanto o pedido da criação do canal ainda corre', async () => {

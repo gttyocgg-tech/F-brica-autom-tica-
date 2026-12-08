@@ -14,7 +14,6 @@ import { runOriginality } from './originality.ts';
 import { metadadosRota } from './routes-agentes.ts';
 import { provedor } from './llm.ts';
 import { temImagem } from './servicos.ts';
-import { iniciarIdentidade } from './identidade.ts';
 import type { Auth, Reply } from './http-kit.ts';
 
 export interface Resp { status: number; body: unknown }
@@ -58,42 +57,43 @@ export async function listar(): Promise<Resp> {
 export const pedidoInicial = (nicho: string): string =>
   `Este canal acabou de ser criado${nicho ? ` (nicho: ${nicho})` : ''}. Sugira as 10 primeiras ideias de vídeo.`;
 
-/** O que começa sozinho num canal novo: o Designer (perfil e banner) e o Pauteiro (10 ideias). */
-export interface Equipe { designer: (canalId: string) => void; pauteiro: (canalId: string, nicho: string) => void }
+/** O que começa sozinho num canal novo: a Modelagem (DNA do canal). Depois dela, o piloto chama Designer, Mordomo e Pauteiro. */
+export interface Equipe { modelagem: (canalId: string) => void }
 
 const equipePadrao: Equipe = {
-  designer: (canalId) => { void iniciarIdentidade(canalId); },
-  pauteiro: (canalId, nicho) => {
-    void (async () => {
-      const { enviar } = await import('./agentes.ts');
-      await enviar(canalId, 'pauteiro', pedidoInicial(nicho));
-    })().catch((e) => console.error(`[painel] pauteiro inicial: ${(e as Error).message}`));
-  },
+  modelagem: (canalId) => { void import('./modelagem.ts').then((m) => m.iniciarModelagem(canalId)).catch((e) => console.error(`[painel] modelagem: ${(e as Error).message}`)); },
 };
+
+const texto = (v: unknown, max: number) => (typeof v === 'string' ? v.trim().slice(0, max) : '');
 
 export async function criarCanal(b: Record<string, unknown>, equipe: Equipe = equipePadrao): Promise<Resp> {
   const doZero = b.origem !== 'importado';
-  const nicho = typeof b.nicho === 'string' ? b.nicho.trim().slice(0, 40) : ''; 
-  const nome = typeof b.nome === 'string' ? b.nome.trim() : '';
-  const vozId = typeof b.vozId === 'string' ? b.vozId.trim() : '';
+  const nicho = texto(b.nicho, 120);
+  const nome = texto(b.nome, 80);
+  const vozId = texto(b.vozId, 80);
+  const minutos = Number(b.minutos);
   if (nome.length < 2 || nome.length > 60) return erro(422, 'INVALID', 'o nome do canal precisa ter de 2 a 60 letras');
   if (vozId && !/^[A-Za-z0-9_-]{5,64}$/.test(vozId)) return erro(422, 'INVALID', 'o ID da voz (ElevenLabs) parece errado: só letras e números, de 5 a 64 caracteres');
+  if (b.minutos !== undefined && b.minutos !== '' && !(Number.isInteger(minutos) && minutos >= 1 && minutos <= 180)) return erro(422, 'INVALID', 'a duração do vídeo vai de 1 a 180 minutos');
+  const formato = b.formato === 'shorts' || b.formato === 'ambos' ? b.formato : 'longo';
+  const conf = [nicho || null, Number.isInteger(minutos) && minutos > 0 ? minutos : null, texto(b.vozEstilo, 200) || null, texto(b.idioma, 30) || 'Português', formato,
+    texto(b.refCanais, 2000) || null, texto(b.refThumbs, 4000) || null, texto(b.ideiaEdicao, 2000) || null];
 
   let nova = false;
   const id = await tx(async (c) => {
     const ja = await c.query<{ id: string }>(`SELECT id FROM channels WHERE lower(name) = lower($1) AND active LIMIT 1`, [nome]);
     if (ja.rows[0]) return ja.rows[0].id;
     nova = true;
-    return (await c.query<{ id: string }>(`INSERT INTO channels (name, niche, do_zero) VALUES ($1, $2, $3) RETURNING id`, [nome, nicho || null, doZero])).rows[0].id;
+    return (await c.query<{ id: string }>(
+      `INSERT INTO channels (name, niche, do_zero, minutos, voz_estilo, idioma, formato, ref_canais, ref_thumbs, ideia_edicao)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING id`, [nome, conf[0], doZero, ...conf.slice(1)])).rows[0].id;
   });
   if (vozId) await setVoice(id, { provider: 'elevenlabs', voiceId: vozId, rate: 1, pitch: 0, breathMs: 220 });
-  // canal novo + chave de IA ligada: o Pauteiro já começa a buscar ideias (sem chave, o chat avisa quando você pedir)
-  // o Designer abre o trabalho (foto de perfil e banner); o Pauteiro vem junto. Cada um precisa da sua chave.
-  const designer = !nova ? 'ja_existia' : !doZero ? 'nao_se_aplica' : (await temImagem()) ? 'iniciado' : 'sem_chave';
-  if (designer === 'iniciado') equipe.designer(id);
-  const pauteiro = !nova ? 'ja_existia' : (await provedor()) ? 'iniciado' : 'sem_ia';
-  if (pauteiro === 'iniciado') equipe.pauteiro(id, nicho);
-  return { status: 201, body: { id, nome, vozOk: Boolean(vozId), pauteiro, designer } };
+  // a pasta fixa do canal nasce junto (modelagem, perfil, banner, titulos-e-capas, referencias, voz)
+  await import('./pastas.ts').then((p) => p.pastaDoCanal(id)).catch(() => null);
+  const modelagem = !nova ? 'ja_existia' : (await provedor()) ? 'iniciada' : 'sem_ia';
+  if (modelagem === 'iniciada') equipe.modelagem(id);
+  return { status: 201, body: { id, nome, vozOk: Boolean(vozId), modelagem, temImagem: await temImagem() } };
 }
 
 export async function criarVideo(b: Record<string, unknown>): Promise<Resp> {

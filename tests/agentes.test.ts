@@ -57,10 +57,10 @@ describe.skipIf(!DB)('agentes', () => {
 
     await marcarIdeia(ideias[0].id, 'rejeitada');
     let visto = '';
-    const espia: Llm = async (system, msgs, o) => { visto = system; return dezIdeias('B')(system, msgs, o); };
+    const espia: Llm = async (system, msgs, o) => { visto += system; return dezIdeias('B')(system, msgs, o); };
     const r2 = await enviar(c, 'pauteiro', 'mais', { llm: espia });
     expect(r2.resposta.meta.ideaIds).toHaveLength(10);
-    expect(visto).toContain('- A 1 (o usuário não gostou)');
+    expect(visto).toContain('- A 1 (o dono NÃO gostou');
     expect(visto).toContain('- A 2');
     expect((await conversa(c, 'pauteiro')).ideias).toHaveLength(19); // a descartada some da lista
   });

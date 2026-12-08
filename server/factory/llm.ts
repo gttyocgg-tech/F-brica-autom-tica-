@@ -14,7 +14,8 @@
 // ============================================================
 import { anotarFalha, anotarSucesso, ordenarPorDisponivel } from './servicos.ts';
 
-export interface Msg { role: 'user' | 'model'; text: string }
+/** Mensagem. `imagens` (só nas do usuário) vão junto para modelos que enxergam: análise de capa, banner, quadros. */
+export interface Msg { role: 'user' | 'model'; text: string; imagens?: { mime: string; b64: string }[] }
 export type Llm = (system: string, mensagens: Msg[], opcoes?: { json?: boolean }) => Promise<string>;
 
 export class LlmError extends Error {
@@ -110,8 +111,10 @@ export function normalizar(msgs: Msg[]): Msg[] {
     const t = m.text.trim();
     if (!t) continue;
     const ult = out.at(-1);
-    if (ult && ult.role === m.role) ult.text += `\n\n${t}`;
-    else out.push({ role: m.role, text: t });
+    if (ult && ult.role === m.role) {
+      ult.text += `\n\n${t}`;
+      if (m.imagens?.length) ult.imagens = [...(ult.imagens ?? []), ...m.imagens];
+    } else out.push({ role: m.role, text: t, ...(m.imagens?.length ? { imagens: [...m.imagens] } : {}) });
   }
   while (out.length && out[0].role !== 'user') out.shift();
   return out;
@@ -151,7 +154,7 @@ export async function perguntar(d: Ia, modelo: string, system: string, msgs: Msg
       headers: { 'x-goog-api-key': d.chave, ...(propria ? { Authorization: `Bearer ${d.chave}` } : {}), 'Content-Type': 'application/json' },
       body: JSON.stringify({
         systemInstruction: { parts: [{ text: system }] },
-        contents: msgs.map((m) => ({ role: m.role, parts: [{ text: m.text }] })),
+        contents: msgs.map((m) => ({ role: m.role, parts: [...(m.imagens ?? []).map((i) => ({ inline_data: { mime_type: i.mime, data: i.b64 } })), { text: m.text }] })),
         generationConfig: { temperature: 0.9, ...(json ? { responseMimeType: 'application/json' } : {}) },
       }),
     })) as { candidates?: { content?: { parts?: { text?: string }[] } }[] };
@@ -168,7 +171,10 @@ export async function perguntar(d: Ia, modelo: string, system: string, msgs: Msg
         model: modelo,
         max_tokens: 8000,
         system: sistema,
-        messages: msgs.map((m) => ({ role: m.role === 'model' ? 'assistant' : 'user', content: m.text })),
+        messages: msgs.map((m) => ({
+          role: m.role === 'model' ? 'assistant' : 'user',
+          content: m.imagens?.length ? [...m.imagens.map((i) => ({ type: 'image', source: { type: 'base64', media_type: i.mime, data: i.b64 } })), { type: 'text', text: m.text }] : m.text,
+        })),
       }),
     })) as { content?: { type: string; text?: string }[] };
     return (j.content ?? []).filter((c) => c.type === 'text').map((c) => c.text ?? '').join('').trim();
@@ -181,7 +187,10 @@ export async function perguntar(d: Ia, modelo: string, system: string, msgs: Msg
     body: JSON.stringify({
       ...(modelo ? { model: modelo } : {}),
       temperature: 0.9,
-      messages: [{ role: 'system', content: sistema }, ...msgs.map((m) => ({ role: m.role === 'model' ? 'assistant' : 'user', content: m.text }))],
+      messages: [{ role: 'system', content: sistema }, ...msgs.map((m) => ({
+        role: m.role === 'model' ? 'assistant' : 'user',
+        content: m.imagens?.length ? [...m.imagens.map((i) => ({ type: 'image_url', image_url: { url: `data:${i.mime};base64,${i.b64}` } })), { type: 'text', text: m.text }] : m.text,
+      }))],
     }),
   })) as { choices?: { message?: { content?: string | null } }[] };
   return (j.choices?.[0]?.message?.content ?? '').trim();

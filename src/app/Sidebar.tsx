@@ -234,8 +234,8 @@ async function definirVoz(nome: string, nicho: string) {
   const voz = window.prompt(`ID da voz no ElevenLabs para "${nome}":`);
   if (voz === null) return;
   try {
-    const r = await criarCanal(nome, voz.trim(), nicho);
-    window.alert(`${voz.trim() ? 'Voz salva.' : 'Canal ativado no servidor (ainda sem voz).'} ${resumoDaEquipe(r)}`);
+    const r = await criarCanal({ nome, vozId: voz.trim(), nicho });
+    window.alert(voz.trim() ? 'Voz salva. O Narrador passa a usar essa voz.' : `Canal ativado no servidor (ainda sem voz). ${resumoDaEquipe(r)}`);
   } catch (e) {
     window.alert(e instanceof PainelError ? e.message : 'Não consegui salvar a voz.');
   }
@@ -339,7 +339,10 @@ function useSituacaoNoServidor(channels: ReturnType<typeof useChannels>) {
         tentados.add(k); // ativa sozinho, uma vez por abertura do painel
         marcar(c.name, { tipo: 'ativando', texto: 'Ativando no servidor...' });
         try {
-          const r = await criarCanal(c.name, '', c.niche, c.origin);
+          const r = await criarCanal({
+            nome: c.name, nicho: c.niche, origem: c.origin, idioma: c.language, formato: c.format, minutos: c.minutes, vozEstilo: c.voiceStyle,
+            refCanais: c.origin === 'novo' ? c.referenceChannels : '', refThumbs: c.referenceThumbs, ideiaEdicao: c.editingIdea,
+          });
           marcar(c.name, { tipo: 'ok', texto: `Ativado no servidor agora. ${resumoDaEquipe(r)}${r.vozOk ? '' : ' Falta a voz: toque em "voz".'}` });
         } catch (e) {
           marcar(c.name, { tipo: 'erro', texto: e instanceof PainelError ? e.message : 'Não consegui ativar no servidor.' });

@@ -19,6 +19,10 @@ export interface UserChannel {
   /** Links (Drive, etc.) de thumbnails de referência, um por linha. */
   referenceThumbs: string;
   editingIdea: string;
+  /** Duração-alvo dos vídeos (minutos). */
+  minutes?: number;
+  /** Estilo da voz pedido (ex.: "homem calmo de voz grossa"). */
+  voiceStyle?: string;
   color: string;
   createdAt: number;
 }

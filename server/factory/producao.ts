@@ -19,8 +19,24 @@ type Passo = 'narracao' | 'imagens' | 'render' | 'fim';
 export interface Passos {
   narrar: (video: string) => Promise<unknown>;
   ilustrar: (video: string) => Promise<unknown>;
+  /** Designer: storyboard pelo DNA (antes das imagens) e capa (depois). Opcionais: falha neles não derruba a produção. */
+  storyboard?: (video: string) => Promise<unknown>;
+  capa?: (video: string) => Promise<unknown>;
 }
-const padrao: Passos = { narrar: (v) => narrarVideo(v), ilustrar: (v) => ilustrarVideo(v) };
+const padrao: Passos = {
+  narrar: (v) => narrarVideo(v),
+  ilustrar: (v) => ilustrarVideo(v),
+  storyboard: async (v) => {
+    const { rows } = await pool.query<{ ok: boolean }>(`SELECT storyboard IS NOT NULL AS ok FROM videos WHERE id = $1`, [v]);
+    if (rows[0]?.ok) return null;
+    return (await import('./designer.ts')).fazerStoryboard(v);
+  },
+  capa: async (v) => {
+    const { rows } = await pool.query(`SELECT 1 FROM assets WHERE video_id = $1 AND role = 'capa'`, [v]);
+    if (rows[0]) return null;
+    return (await import('./designer.ts')).fazerCapa(v);
+  },
+};
 
 export interface Producao {
   id: string; video_id: string; status: 'running' | 'done' | 'failed'; step: Passo;
@@ -91,7 +107,12 @@ async function executar(id: string, videoId: string, v: { channel_id: string; te
     passo = 'imagens';
     await marcar(id, { step: 'imagens' }, { narracao: n });
 
+    if (passos.storyboard) await passos.storyboard(videoId).catch((e: unknown) => console.error(`[producao] storyboard ${videoId.slice(0, 8)}: ${(e as Error).message}`));
     const im = await trabalhando('designer', canal, `Ilustrando: ${titulo}`, () => passos.ilustrar(videoId));
+    if (passos.capa) {
+      const capa = await passos.capa(videoId).catch((e: unknown) => ({ erro: (e as Error).message.slice(0, 300) }));
+      await marcar(id, {}, { capa });
+    }
     passo = 'render';
     await marcar(id, { step: 'render' }, { imagens: im });
 

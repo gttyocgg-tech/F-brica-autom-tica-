@@ -93,5 +93,6 @@ export async function narrarVideo(videoId: string, sintetizar?: Sintetizador): P
   const asset = await addAsset({ videoId, role: 'audio', storageKey: key, bytes: mp3 });
   await attachLicense(asset.id, { license: 'own', sourceUrl: `tts:${via}`.slice(0, 200), verifiedBy: 'narracao' });
   const pf = await preflightAssetPorId(asset.id).catch(() => ({ ok: false }));
+  await (await import('./pastas.ts')).salvarNoVideo(videoId, 'narrador', 'narracao.mp3', mp3, 'aprovado', `voz via ${via}`);
   return { assetId: asset.id, key, chars: texto.length, trechos: trechos.length, reaproveitada: false, preflight: pf.ok, via };
 }

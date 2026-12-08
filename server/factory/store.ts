@@ -71,17 +71,8 @@ export interface ChannelMeta {
 }
 
 /** Pasta fixa do canal (identidade, voz, referências). Fica em canais/<canal>/_canal/. */
-export const AREA_PASTAS = ['perfil', 'banner', 'titulos-e-capas', 'referencias', 'voz'] as const;
+export const AREA_PASTAS = ['modelagem', 'perfil', 'banner', 'titulos-e-capas', 'referencias', 'voz'] as const;
 export type AreaPasta = (typeof AREA_PASTAS)[number];
-export type Aprovacao = 'pendente' | 'aprovado' | 'recusado';
-export interface AreaEstado {
-  perfil: Aprovacao;
-  banner: Aprovacao;
-  voz: Aprovacao;
-  /** Amostras de voz geradas (a aprovada vira a voz do canal). */
-  amostras: { arquivo: string; voiceId: string; nome: string }[];
-  vozAprovada?: { voiceId: string; nome: string };
-}
 export interface AreaArquivo { name: string; size: number; at: number; pasta: AreaPasta }
 
 export type StageStatus = 'pendente' | 'trabalhando' | 'revisao' | 'aprovado' | 'devolvido';
@@ -168,6 +159,14 @@ export class FactoryStore {
     return dir;
   }
 
+  /** Caminho no disco de um arquivo da pasta fixa (para gravar arquivos grandes em fluxo). */
+  areaPath(channel: string, pasta: string, name: string): string {
+    if (!(AREA_PASTAS as readonly string[]).includes(pasta)) throw new FactoryError('bad_request', 'pasta inválida');
+    const parts = safeRelative(name);
+    if (parts.length !== 1) throw new FactoryError('bad_request', 'nome inválido');
+    return this.inside(path.join(this.areaDir(channel), pasta), parts);
+  }
+
   /** Guarda um arquivo na pasta fixa do canal (perfil, banner, titulos-e-capas, referencias, voz). */
   writeAreaFile(channel: string, pasta: string, name: string, data: Buffer): AreaArquivo {
     if (!(AREA_PASTAS as readonly string[]).includes(pasta)) throw new FactoryError('bad_request', 'pasta inválida');
@@ -205,20 +204,12 @@ export class FactoryStore {
     return fs.readFileSync(target);
   }
 
-  getAreaState(channel: string): AreaEstado {
-    const s = this.readJson<Partial<AreaEstado>>(path.join(this.areaDir(channel), 'estado.json')) ?? {};
-    const ap = (v: unknown): Aprovacao => (v === 'aprovado' || v === 'recusado' ? v : 'pendente');
-    return {
-      perfil: ap(s.perfil), banner: ap(s.banner), voz: ap(s.voz),
-      amostras: Array.isArray(s.amostras) ? s.amostras : [],
-      ...(s.vozAprovada ? { vozAprovada: s.vozAprovada } : {}),
-    };
-  }
 
-  setAreaState(channel: string, patch: Partial<AreaEstado>): AreaEstado {
-    const next = { ...this.getAreaState(channel), ...patch };
-    this.writeJson(path.join(this.areaDir(channel), 'estado.json'), next);
-    return next;
+  /** Atualiza dados do canal (ex.: ligar ao id do painel). Nome e id não mudam. */
+  updateChannel(channel: string, patch: Partial<Pick<ChannelMeta, 'painelId' | 'minutos' | 'niche' | 'referenceChannels' | 'referenceThumbs' | 'editingIdea'>>): ChannelMeta {
+    const meta = { ...this.getChannel(channel), ...patch };
+    this.writeJson(path.join(this.channelDir(channel), 'channel.json'), meta);
+    return meta;
   }
 
   listChannels(): (ChannelMeta & { videos: number })[] {

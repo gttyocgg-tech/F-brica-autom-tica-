@@ -4,7 +4,7 @@
  */
 import type { DemoProfile } from '../data/demo.ts';
 
-export type RoleId = 'designer' | 'pauteiro' | 'roteirista' | 'narrador' | 'editor' | 'auditor' | 'publicador' | 'mordomo';
+export type RoleId = 'modelagem' | 'designer' | 'pauteiro' | 'roteirista' | 'narrador' | 'editor' | 'auditor' | 'publicador' | 'mordomo';
 
 export interface RoleDef {
   id: RoleId;
@@ -19,6 +19,14 @@ export interface RoleDef {
 
 /** Ordem igual à referência: Designer, Pauteiro, Roteirista, Narrador, Editor, Auditor, Mordomo. */
 export const ROLES: readonly RoleDef[] = [
+  {
+    id: 'modelagem',
+    name: 'Modelagem',
+    color: '#F43F5E',
+    role: 'DNA do canal',
+    tasks: ['Ler o canal de referência', 'Analisar capas uma por uma', 'Analisar cenas quadro a quadro', 'Medir cortes, som e narração', 'Montar o DNA do canal'],
+    tools: ['YouTube', 'IA que enxerga', 'ffmpeg', 'Transcrição'],
+  },
   {
     id: 'designer',
     name: 'Designer',
@@ -128,6 +136,6 @@ export function channelColor(name: string | null): string {
 
 /** Função de um agente da fábrica a partir da chave (ex.: demo:fab-carros-auditor). */
 export function roleOfKey(key: string): RoleId | null {
-  const m = /fab-[a-z0-9]+-(designer|pauteiro|roteirista|narrador|editor|auditor|publicador|mordomo)$/.exec(key);
+  const m = /fab-[a-z0-9]+-(modelagem|designer|pauteiro|roteirista|narrador|editor|auditor|publicador|mordomo)$/.exec(key);
   return (m?.[1] as RoleId | undefined) ?? null;
 }

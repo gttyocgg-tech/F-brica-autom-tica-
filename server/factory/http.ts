@@ -160,6 +160,23 @@ export async function handleFactory(
         return sendJson(res, 201, { canal }), true;
       }
     }
+    // /canais/:c/area (pasta fixa do canal) e /canais/:c/area/arquivo?pasta=..&nome=..
+    if (p[0] === 'canais' && p[2] === 'area' && p.length === 3 && reading) {
+      return sendJson(res, 200, { arquivos: store.listArea(p[1]) }), true;
+    }
+    if (p[0] === 'canais' && p[2] === 'area' && p[3] === 'arquivo' && p.length === 4 && reading) {
+      const nome = params.get('nome') ?? '';
+      const data = store.readAreaFile(p[1], params.get('pasta') ?? '', nome);
+      const ext = nome.split('.').pop()?.toLowerCase() ?? '';
+      const tipos: Record<string, string> = { jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', webp: 'image/webp', mp3: 'audio/mpeg', mp4: 'video/mp4', webm: 'video/webm', mov: 'video/quicktime', md: 'text/markdown; charset=utf-8', txt: 'text/plain; charset=utf-8', json: 'application/json; charset=utf-8' };
+      res.statusCode = 200;
+      res.setHeader('Content-Type', tipos[ext] ?? 'application/octet-stream');
+      res.setHeader('Content-Disposition', `${params.get('inline') === '1' ? 'inline' : 'attachment'}; filename="${nome.replace(/[^\w.-]/g, '_')}"`);
+      res.setHeader('Content-Length', String(data.length));
+      res.setHeader('X-Content-Type-Options', 'nosniff');
+      res.end(method === 'HEAD' ? undefined : data);
+      return true;
+    }
     // /canais/:c/videos
     if (p[0] === 'canais' && p[2] === 'videos' && p.length === 3) {
       if (reading) return sendJson(res, 200, { videos: store.listVideos(p[1]) }), true;

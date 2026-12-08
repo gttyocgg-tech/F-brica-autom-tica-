@@ -1,7 +1,9 @@
 import { useEffect, useMemo, useState } from 'react';
 import { cx } from '../app/ui.tsx';
 import { DEMO_FOLDER_VIDEOS, formatSize, matchesKind, tidySummary, visibleFolders, type FileKind, type FolderVideo } from './folders.ts';
-import { downloadUrl, fetchServerFolders, tidyChannel } from './foldersApi.ts';
+import { downloadUrl, fetchCanaisPastas, fetchServerFolders, tidyChannel, type CanalPastas } from './foldersApi.ts';
+import { getAdminToken } from './keysApi.ts';
+import { ChannelFolder } from './ChannelFolder.tsx';
 import { ROLES } from './roles.ts';
 
 const FILTERS: { id: FileKind | 'todos'; label: string }[] = [
@@ -21,11 +23,16 @@ export function FoldersPanel({ mode, onClose }: { mode: 'live' | 'demo'; onClose
   const [channel, setChannel] = useState<string | null>(null);
   const [tidyMsg, setTidyMsg] = useState('');
   const [tidying, setTidying] = useState(false);
+  const [canais, setCanais] = useState<CanalPastas[]>([]);
   const demo = mode === 'demo';
+  const admin = Boolean(getAdminToken());
 
   useEffect(() => {
     if (demo) return;
     let off = false;
+    fetchCanaisPastas()
+      .then((c) => !off && setCanais(c))
+      .catch(() => undefined);
     fetchServerFolders()
       .then((v) => !off && setVideos(v))
       .catch(() => !off && setError('Não consegui ler as pastas do servidor.'));
@@ -34,7 +41,7 @@ export function FoldersPanel({ mode, onClose }: { mode: 'live' | 'demo'; onClose
     };
   }, [demo]);
 
-  const channels = useMemo(() => [...new Map((videos ?? []).map((v) => [v.channelId, v.channelName])).entries()], [videos]);
+  const channels = useMemo(() => [...new Map([...canais.map((c) => [c.id, c.name] as const), ...(videos ?? []).map((v) => [v.channelId, v.channelName] as const)]).entries()], [videos, canais]);
   const shown = (videos ?? []).filter((v) => !channel || v.channelId === channel);
 
   const tidy = async () => {
@@ -80,7 +87,7 @@ export function FoldersPanel({ mode, onClose }: { mode: 'live' | 'demo'; onClose
           </p>
         )}
         <p className="mb-3 text-[11px] leading-snug text-ink-400">
-          O Mordomo cria a pasta do vídeo e uma pasta por agente. Cada pasta só aparece depois que o trabalho daquele agente começa.
+          Cada canal tem uma pasta fixa (perfil, banner, voz, títulos e capas, DNA). Cada vídeo tem a sua pasta, com uma subpasta por agente.
         </p>
 
         <div className="mb-2 flex flex-wrap gap-1.5" role="group" aria-label="Tipo de arquivo">
@@ -109,7 +116,11 @@ export function FoldersPanel({ mode, onClose }: { mode: 'live' | 'demo'; onClose
           </p>
         )}
         {videos === null && !error && <p className="font-mono text-xs text-ink-400">carregando...</p>}
-        {videos?.length === 0 && <p className="text-sm text-ink-300">Ainda não há vídeos. Quando um trabalho começar, a pasta aparece aqui.</p>}
+        {videos?.length === 0 && canais.length === 0 && <p className="text-sm text-ink-300">Ainda não há vídeos. Quando um trabalho começar, a pasta aparece aqui.</p>}
+
+        {canais.filter((c) => !channel || c.id === channel).map((c) => (
+          <ChannelFolder key={c.id} canal={c} admin={admin} />
+        ))}
 
         {shown.map((v) => (
           <section key={`${v.channelId}/${v.videoId}`} className="mb-4 rounded-md border border-ink-800 bg-ink-850/60" aria-label={v.title}>

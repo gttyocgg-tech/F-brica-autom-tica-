@@ -44,33 +44,66 @@ async function call<T>(method: string, path: string, body?: unknown): Promise<T>
 export const listar = () => call<PLista>('GET', '/producao');
 export type CanalCriado = {
   id: string; vozOk: boolean;
-  pauteiro: 'iniciado' | 'sem_ia' | 'ja_existia';
-  designer: 'iniciado' | 'sem_chave' | 'nao_se_aplica' | 'ja_existia';
+  modelagem: 'iniciada' | 'sem_ia' | 'ja_existia';
+  temImagem: boolean;
 };
-export const criarCanal = (nome: string, vozId: string, nicho = '', origem: 'novo' | 'importado' = 'novo') =>
-  call<CanalCriado>('POST', '/canais', { nome, vozId, nicho, origem });
+export interface NovoCanal {
+  nome: string; vozId?: string; nicho?: string; origem?: 'novo' | 'importado'; minutos?: number; vozEstilo?: string;
+  idioma?: string; formato?: string; refCanais?: string; refThumbs?: string; ideiaEdicao?: string;
+}
+export const criarCanal = (c: NovoCanal) => call<CanalCriado>('POST', '/canais', c);
+
+/** Manda uma referência (imagem ou vídeo) para Pastas → canal → referencias. */
+export async function enviarReferencia(canalId: string, arquivo: File, aoProgredir?: (pct: number) => void): Promise<void> {
+  const nome = arquivo.name.replace(/[^\w\- .()]/g, '_').slice(-90);
+  await new Promise<void>((ok, falha) => {
+    const x = new XMLHttpRequest();
+    x.open('PUT', `/api/painel/canais/${encodeURIComponent(canalId)}/referencias?nome=${encodeURIComponent(nome)}`);
+    x.setRequestHeader('x-agent-office-token', getAdminToken());
+    x.upload.onprogress = (e) => e.lengthComputable && aoProgredir?.(Math.round((e.loaded / e.total) * 100));
+    x.onload = () => {
+      if (x.status >= 200 && x.status < 300) return ok();
+      let msg = 'O servidor não aceitou o arquivo.';
+      try { msg = (JSON.parse(x.responseText) as { erro?: { detail?: string } }).erro?.detail ?? msg; } catch { /* resposta sem JSON */ }
+      falha(new PainelError('recusado', `${arquivo.name}: ${msg}`));
+    };
+    x.onerror = () => falha(new PainelError('rede', `${arquivo.name}: o envio caiu.`));
+    x.send(arquivo);
+  });
+}
+
+export interface PDna { dna: { versao: number; criadoEm: string; biblia: string; dna: Record<string, unknown> } | null; estado: { estado: string; passo: string; erro: string | null } | null }
+export const verDna = (canalId: string) => call<PDna>('GET', `/canais/${encodeURIComponent(canalId)}/dna`);
+export const refazerModelagem = (canalId: string) => call<{ ok: boolean }>('POST', `/canais/${encodeURIComponent(canalId)}/modelagem`, {});
+export const decidirIdentidade = (canalId: string, tipo: 'perfil' | 'banner', decisao: 'aprovado' | 'recusado', nota = '') =>
+  call<{ ok: boolean }>('POST', `/canais/${encodeURIComponent(canalId)}/identidade/decidir`, { tipo, decisao, nota });
+export interface PAmostra { voiceId: string; nome: string; arquivo: string; lote: number; descricao: string }
+export interface PVoz { estilo: string | null; amostras: PAmostra[]; aprovacoes: Record<string, string>; vozAtual: string | null }
+export const verVoz = (canalId: string) => call<PVoz>('GET', `/canais/${encodeURIComponent(canalId)}/voz`);
+export const pedirAmostras = (canalId: string, estilo?: string) => call<{ ok: boolean }>('POST', `/canais/${encodeURIComponent(canalId)}/voz/amostras`, { estilo });
+export const aprovarVoz = (canalId: string, voiceId: string) => call<{ ok: boolean }>('POST', `/canais/${encodeURIComponent(canalId)}/voz/aprovar`, { voiceId });
 
 export interface PIdentidade {
   perfil: { url: string; criadaEm: string } | null;
   banner: { url: string; criadaEm: string } | null;
   estado: 'gerando' | 'erro' | 'ok' | null;
   erro: string | null;
+  aprovacoes?: Partial<Record<'perfil' | 'banner' | 'voz', 'pendente' | 'aprovado' | 'recusado'>>;
 }
 export const verIdentidade = (canalId: string) => call<PIdentidade>('GET', `/canais/${encodeURIComponent(canalId)}/identidade`);
 export const refazerIdentidade = (canalId: string, tipo?: 'perfil' | 'banner') =>
   call<{ ok: boolean }>('POST', `/canais/${encodeURIComponent(canalId)}/identidade`, { tipo });
 
 /** Texto para o aviso depois de criar o canal (o que começou e o que falta). */
-export function resumoDaEquipe(r: Pick<CanalCriado, 'pauteiro' | 'designer'>): string {
-  if (r.pauteiro === 'ja_existia') return 'Esse canal já existia no servidor; usei o que estava lá.';
-  const partes: string[] = [];
-  if (r.designer === 'iniciado') partes.push('O Designer já começou a foto de perfil e o banner.');
-  else if (r.designer === 'sem_chave') partes.push('Para o Designer criar a foto de perfil e o banner, falta a chave de imagens (GEMINI_API_KEY) no Railway.');
-  if (r.pauteiro === 'iniciado') partes.push('O Pauteiro já começou a buscar as 10 primeiras ideias.');
-  else partes.push('Para o Pauteiro buscar ideias, falta a chave de IA (uma destas: qualquer uma, ex.: GEMINI_API_KEY, OPENAI_API_KEY, ANTHROPIC_API_KEY, ou IA_1_URL + IA_1_KEY) no Railway.');
-  if (r.designer === 'iniciado' || r.pauteiro === 'iniciado') partes.push('Acompanhe no escritório; as imagens aparecem no cartão do canal e as ideias no chat.');
-  if (r.pauteiro === 'iniciado') partes.push('Piloto automático ligado: o Pauteiro manda as ideias no chat; cada ideia que você aprovar vira vídeo sozinha (roteiro, narração, imagens, montagem e auditoria) e para em "Aguardando você" para você publicar.');
-  return partes.join(' ');
+export function resumoDaEquipe(r: Pick<CanalCriado, 'modelagem' | 'temImagem'>): string {
+  if (r.modelagem === 'ja_existia') return 'Esse canal já existia no servidor; usei o que estava lá.';
+  if (r.modelagem === 'sem_ia') return 'Canal criado, mas ainda não há IA de texto ligada: cadastre uma em "APIs de IA dos agentes". Assim que ela aparecer, a Modelagem começa sozinha.';
+  return [
+    'A Modelagem já começou: ela estuda o canal de referência (títulos campeões, capas, foto, banner, cenas quadro a quadro, edição, som e roteiro) e monta o DNA do canal.',
+    'Com o DNA pronto, o piloto chama os outros sozinho: o Designer faz a foto de perfil e o banner, o Mordomo manda 5 amostras de voz no estilo que você escolheu e o Pauteiro manda as primeiras ideias.',
+    r.temImagem ? '' : 'Atenção: ainda não há API de imagem ligada, então o Designer vai esperar uma.',
+    'Tudo aparece em Pastas e no chat de cada agente para você aprovar.',
+  ].filter(Boolean).join(' ');
 }
 export const criarVideo = (v: { canalId: string; titulo: string; roteiro: string; fonte?: string }) => call<{ id: string }>('POST', '/videos', v);
 export const agir = (id: string, acao: PAcao) => call<Record<string, unknown>>('POST', `/videos/${encodeURIComponent(id)}/${acao}`);

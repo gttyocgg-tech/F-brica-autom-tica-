@@ -17,9 +17,10 @@ export function ligar(fn: Ingest | null): void {
   iniciadas.clear();
 }
 
-export type Papel = 'designer' | 'pauteiro' | 'roteirista' | 'narrador' | 'editor' | 'auditor' | 'publicador' | 'mordomo';
+export type Papel = 'modelagem' | 'designer' | 'pauteiro' | 'roteirista' | 'narrador' | 'editor' | 'auditor' | 'publicador' | 'mordomo';
 
 const PAPEIS: Record<Papel, { nome: string; funcao: string; cor: string }> = {
+  modelagem: { nome: 'Modelagem', funcao: 'DNA do canal', cor: '#F43F5E' },
   designer: { nome: 'Designer', funcao: 'Capa · Banner', cor: '#E879A6' },
   pauteiro: { nome: 'Pauteiro', funcao: 'Pesquisa · Pauta', cor: '#F2C14E' },
   roteirista: { nome: 'Roteirista', funcao: 'Roteiro', cor: '#A78BFA' },
@@ -32,7 +33,7 @@ const PAPEIS: Record<Papel, { nome: string; funcao: string; cor: string }> = {
 
 /** Papéis do banco (chaves dos agentes de IA) → personagem do escritório. */
 export const PAPEL_DO_AGENTE: Record<string, Papel> = {
-  pauteiro: 'pauteiro', roteirista: 'roteirista', auditor: 'auditor', juiz: 'auditor', publicador: 'publicador', mordomo: 'mordomo',
+  modelagem: 'modelagem', pauteiro: 'pauteiro', roteirista: 'roteirista', auditor: 'auditor', juiz: 'auditor', publicador: 'publicador', mordomo: 'mordomo',
 };
 
 const iniciadas = new Set<string>();

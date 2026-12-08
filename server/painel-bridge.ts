@@ -78,10 +78,83 @@ export async function handlePainel(req: IncomingMessage, res: ServerResponse, pa
       const provedor = await (await carregarLlm()).provedor();
       return enviar(res, 200, { ...(await a.conversa(q.get('canalId') ?? '', agente)), ia: provedor });
     }
+    const mcanal = /^\/api\/painel\/canais\/([0-9a-f-]{36})\/(dna|voz|modelagem|referencias|identidade\/decidir|voz\/amostras|voz\/aprovar)$/i.exec(pathname);
+    if (mcanal && metodo === 'GET' && mcanal[2] === 'dna') {
+      const { dnaAtual } = await import('./factory/dna.ts');
+      const { estadoModelagem } = await import('./factory/modelagem.ts');
+      return enviar(res, 200, { dna: await dnaAtual(mcanal[1]), estado: estadoModelagem(mcanal[1]) });
+    }
+    if (mcanal && metodo === 'GET' && mcanal[2] === 'voz') {
+      const { pool } = await import('./factory/db.ts');
+      const { rows } = await pool.query(
+        `SELECT c.voz_estilo AS estilo, c.voz_amostras AS amostras, c.aprovacoes, v.voice_id AS "vozAtual"
+           FROM channels c LEFT JOIN voice_profiles v ON v.channel_id = c.id WHERE c.id = $1`, [mcanal[1]]);
+      if (!rows[0]) return erro(res, 404, 'NOT_FOUND', 'canal inexistente');
+      return enviar(res, 200, rows[0]);
+    }
+    if (mcanal && metodo === 'PUT' && mcanal[2] === 'referencias') {
+      // envio de referência (imagem ou vídeo) direto para Pastas → canal → referencias, em fluxo (até 600 MB)
+      const nome = new URLSearchParams(search).get('nome') ?? '';
+      if (!/^[\w\- .()]{1,90}\.(jpe?g|png|webp|mp4|mov|webm|mkv)$/i.test(nome)) return erro(res, 422, 'INVALID', 'mande uma imagem (jpg, png, webp) ou um vídeo (mp4, mov, webm, mkv)');
+      const { lojaDasPastas, pastaDoCanal } = await import('./factory/pastas.ts');
+      const pasta = await pastaDoCanal(mcanal[1]);
+      const loja = lojaDasPastas();
+      if (!pasta || !loja) return erro(res, 503, 'UNAVAILABLE', 'as Pastas não estão ligadas neste servidor');
+      const fs = await import('node:fs');
+      const destino = loja.areaPath(pasta, 'referencias', nome.replace(/\s+/g, '-'));
+      const tmp = `${destino}.parcial`;
+      const limite = 600 * 1024 * 1024;
+      let total = 0;
+      const out = fs.createWriteStream(tmp);
+      try {
+        for await (const parte of req) {
+          total += (parte as Buffer).length;
+          if (total > limite) throw new Error('grande demais');
+          if (!out.write(parte)) await new Promise<void>((r) => out.once('drain', () => r()));
+        }
+        await new Promise<void>((r, j) => out.end((e?: Error | null) => (e ? j(e) : r())));
+        fs.renameSync(tmp, destino);
+      } catch (e) {
+        out.destroy();
+        fs.rmSync(tmp, { force: true });
+        return erro(res, (e as Error).message === 'grande demais' ? 413 : 400, 'BAD_BODY', (e as Error).message === 'grande demais' ? 'arquivo acima de 600 MB' : 'o envio foi interrompido');
+      }
+      return enviar(res, 201, { ok: true, nome: destino.split('/').pop(), bytes: total });
+    }
     if (metodo !== 'POST') return erro(res, 404, 'NOT_FOUND', 'rota inexistente');
 
     const b = await corpo(req);
     if (b === null) return erro(res, 413, 'BAD_BODY', 'corpo grande demais');
+    if (mcanal && mcanal[2] === 'modelagem') {
+      const { iniciarModelagem } = await import('./factory/modelagem.ts');
+      void iniciarModelagem(mcanal[1]);
+      return enviar(res, 202, { ok: true });
+    }
+    if (mcanal && mcanal[2] === 'identidade/decidir') {
+      const tipo = b.tipo === 'perfil' || b.tipo === 'banner' ? b.tipo : null;
+      const decisao = b.decisao === 'aprovado' || b.decisao === 'recusado' ? b.decisao : null;
+      if (!tipo || !decisao) return erro(res, 422, 'INVALID', 'diga o tipo (perfil ou banner) e a decisão (aprovado ou recusado)');
+      await (await carregarIdentidade()).decidirIdentidade(mcanal[1], tipo, decisao, typeof b.nota === 'string' ? b.nota : '');
+      return enviar(res, 200, { ok: true });
+    }
+    if (mcanal && mcanal[2] === 'voz/amostras') {
+      const { gerarAmostras } = await import('./factory/voz-amostras.ts');
+      const estilo = typeof b.estilo === 'string' && b.estilo.trim() ? b.estilo.trim().slice(0, 200) : undefined;
+      void gerarAmostras(mcanal[1], estilo).catch(async (e: unknown) => {
+        const { falar } = await import('./factory/conversas.ts');
+        await falar(mcanal[1], 'mordomo', `Não consegui gerar as amostras de voz: ${(e as Error).message.slice(0, 300)}`).catch(() => {});
+      });
+      return enviar(res, 202, { ok: true });
+    }
+    if (mcanal && mcanal[2] === 'voz/aprovar') {
+      if (typeof b.voiceId !== 'string') return erro(res, 422, 'INVALID', 'qual amostra?');
+      const { aprovarVoz } = await import('./factory/voz-amostras.ts');
+      try {
+        return enviar(res, 200, { ok: true, voz: await aprovarVoz(mcanal[1], b.voiceId) });
+      } catch (e) {
+        return erro(res, 404, 'NOT_FOUND', (e as Error).message);
+      }
+    }
     if (mid) {
       // refazer a foto de perfil e o banner
       const id = decodeURIComponent(mid[1]);
@@ -165,8 +238,8 @@ export async function handlePainel(req: IncomingMessage, res: ServerResponse, pa
     }
     const mr = /^\/api\/painel\/videos\/([^/]+)\/roteiro$/.exec(pathname);
     if (mr) {
-      const a = await carregarAgentes();
-      return enviar(res, 200, await a.escreverRoteiro(decodeURIComponent(mr[1])));
+      const { escreverRoteiroCompleto } = await import('./factory/roteiro.ts');
+      return enviar(res, 200, await escreverRoteiroCompleto(decodeURIComponent(mr[1])));
     }
     const mc = /^\/api\/painel\/videos\/([^/]+)\/cancelar$/.exec(pathname);
     if (mc) {

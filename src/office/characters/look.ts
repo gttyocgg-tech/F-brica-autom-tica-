@@ -7,6 +7,7 @@ import { roleOfKey, type RoleId } from '../../factory/roles.ts';
 
 /** Visual fixo por função da fábrica, para cada boneco ser reconhecível. */
 const ROLE_LOOK: Record<RoleId, Partial<Look>> = {
+  modelagem: { hair: 'long', accessory: 'headset', pants: '#3b1d2a' },
   designer: { hair: 'bun', accessory: 'none' },
   pauteiro: { hair: 'cap', accessory: 'glasses' },
   roteirista: { hair: 'long', accessory: 'glasses' },

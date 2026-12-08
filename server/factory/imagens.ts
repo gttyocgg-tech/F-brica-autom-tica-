@@ -69,13 +69,16 @@ export async function ilustrarVideo(videoId: string, gerar: GeradorImagem = gera
   const { rows: st } = await pool.query<{ e: string | null }>(`SELECT value #>> '{}' AS e FROM settings WHERE key = 'image_style'`);
   const estilo = st[0]?.e?.trim() || ESTILO_PADRAO;
 
-  const cenas = cenasDoRoteiro(s[0].texto.trim());
+  // com storyboard do Designer (DNA), cada cena já tem o prompt pronto; sem ele, o trecho do roteiro vira a cena
+  const { rows: sb } = await pool.query<{ storyboard: { cenas?: { texto: string; prompt: string }[] } | null }>(`SELECT storyboard FROM videos WHERE id = $1`, [videoId]);
+  const doStoryboard = sb[0]?.storyboard?.cenas?.filter((c) => c.prompt) ?? [];
+  const cenas = doStoryboard.length ? doStoryboard.map((c) => c.texto) : cenasDoRoteiro(s[0].texto.trim());
   const m = modelo();
   const assetIds: string[] = [];
   let geradas = 0, reaproveitadas = 0, preflightOk = 0;
 
-  for (const cena of cenas) {
-    const prompt = promptDaCena(estilo, cena);
+  for (const [n, cena] of cenas.entries()) {
+    const prompt = doStoryboard[n]?.prompt ?? promptDaCena(estilo, cena);
     const hash = createHash('sha256').update(`${m}\n${prompt}`).digest('hex');
     const { rows: ja } = await pool.query<{ id: string }>(
       `SELECT id FROM assets WHERE video_id = $1 AND role = 'imagem' AND storage_key LIKE $2`, [videoId, `imagens/${videoId}/${hash.slice(0, 32)}.%`]);
@@ -96,6 +99,7 @@ export async function ilustrarVideo(videoId: string, gerar: GeradorImagem = gera
     if (pf.ok) preflightOk++;
     geradas++;
     assetIds.push(a.id);
+    void import('./pastas.ts').then((p) => p.salvarNoVideo(videoId, 'designer', `cena-${String(n + 1).padStart(3, '0')}.${EXT[img.mime] ?? 'png'}`, img.bytes)).catch(() => {});
   }
 
   // sai o que não pertence mais ao roteiro atual; o que ficou segue a ordem das cenas

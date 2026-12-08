@@ -42,38 +42,34 @@ describe.skipIf(!DB)('/api/painel', () => {
     expect((await pool.query(`SELECT voice_id FROM voice_profiles WHERE channel_id = $1`, [json(a).id])).rows[0].voice_id).toBe('trocadavoz1');
   });
 
-  it('canal novo do zero põe o Designer e o Pauteiro para trabalhar (uma vez); importado só o Pauteiro; sem chaves, nenhum', async () => {
+  it('canal novo chama a Modelagem (uma vez, do zero ou importado); sem IA, ninguém começa', async () => {
     const { criarCanal } = await import('../server/factory/painel.ts');
     const corpo = (r: { body: unknown }) => r.body as Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
     const chamadas: string[] = [];
-    const equipe = {
-      designer: (id: string) => { chamadas.push(`designer:${id}`); },
-      pauteiro: (id: string, n: string) => { chamadas.push(`pauteiro:${id}:${n}`); },
-    };
+    const equipe = { modelagem: (id: string) => { chamadas.push(`modelagem:${id}`); } };
     const sufixo = crypto.randomUUID().slice(0, 8);
     vi.stubEnv('ANTHROPIC_API_KEY', 'x');
     vi.stubEnv('GEMINI_API_KEY', 'y');
-    const a = await criarCanal({ nome: `Zumbi ${sufixo}`, vozId: 'abcdefghij', nicho: 'apocalipse' }, equipe);
-    expect(corpo(a)).toMatchObject({ pauteiro: 'iniciado', designer: 'iniciado' });
-    expect(chamadas).toEqual([`designer:${corpo(a).id}`, `pauteiro:${corpo(a).id}:apocalipse`]); // o Designer abre o trabalho
-    expect((await pool.query(`SELECT niche FROM channels WHERE id = $1`, [corpo(a).id])).rows[0].niche).toBe('apocalipse');
+    const a = await criarCanal({ nome: `Zumbi ${sufixo}`, vozId: 'abcdefghij', nicho: 'apocalipse', minutos: 20, vozEstilo: 'homem calmo' }, equipe);
+    expect(corpo(a)).toMatchObject({ modelagem: 'iniciada', vozOk: true });
+    expect(chamadas).toEqual([`modelagem:${corpo(a).id}`]);
+    const linha = (await pool.query(`SELECT niche, minutos, voz_estilo FROM channels WHERE id = $1`, [corpo(a).id])).rows[0];
+    expect(linha).toMatchObject({ niche: 'apocalipse', minutos: 20, voz_estilo: 'homem calmo' });
 
     // mesmo nome de novo: já existia, ninguém recomeça
     const b = await criarCanal({ nome: `Zumbi ${sufixo}`, vozId: 'abcdefghij' }, equipe);
-    expect(corpo(b)).toMatchObject({ pauteiro: 'ja_existia', designer: 'ja_existia' });
+    expect(corpo(b)).toMatchObject({ modelagem: 'ja_existia' });
+    expect(chamadas).toHaveLength(1);
+
+    const c = await criarCanal({ nome: `Importado ${sufixo}`, origem: 'importado' }, equipe);
+    expect(corpo(c)).toMatchObject({ modelagem: 'iniciada' });
     expect(chamadas).toHaveLength(2);
 
-    // canal importado: o Designer não cria identidade (o canal já tem a dele)
-    const c = await criarCanal({ nome: `Importado ${sufixo}`, origem: 'importado' }, equipe);
-    expect(corpo(c)).toMatchObject({ pauteiro: 'iniciado', designer: 'nao_se_aplica' });
-    expect(chamadas).toHaveLength(3);
-
-    // sem chaves
     vi.stubEnv('ANTHROPIC_API_KEY', '');
     vi.stubEnv('GEMINI_API_KEY', '');
     const d = await criarCanal({ nome: `Sem chave ${sufixo}` }, equipe);
-    expect(corpo(d)).toMatchObject({ pauteiro: 'sem_ia', designer: 'sem_chave' });
-    expect(chamadas).toHaveLength(3);
+    expect(corpo(d)).toMatchObject({ modelagem: 'sem_ia' });
+    expect(chamadas).toHaveLength(2);
     vi.unstubAllEnvs();
   });
 

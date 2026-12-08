@@ -8,8 +8,10 @@
 //        assets     -> se a produção parou com erro, tenta de novo (até 3 vezes)
 //        render     -> espera o worker de render
 //        auditoria  -> Auditor (compliance) e Publicador (título, descrição) -> vai para "revisao"
-//   2. se não há vídeo em andamento e o limite do dia não foi atingido, transforma a próxima ideia do
-//      Pauteiro em vídeo; sem ideias, pede mais ao Pauteiro (no máximo uma vez a cada 6 horas)
+//   2. se não há vídeo em andamento e o limite do dia não foi atingido, transforma em vídeo a próxima
+//      ideia que VOCÊ APROVOU no chat. Ideias só propostas (sem aprovação) nunca viram vídeo sozinhas.
+//      Sem ideia aprovada e sem ideia esperando a sua resposta, o Pauteiro manda 10 ideias novas no chat
+//      (no máximo uma vez a cada 6 horas) para você aprovar.
 //
 // Para em "revisao": aprovar e publicar no YouTube continuam com você.
 // Desliga com FABRICA_AUTOPILOTO=0. Limite por canal: FABRICA_AUTOPILOTO_VIDEOS_DIA (padrão 1).
@@ -78,7 +80,7 @@ export interface Acoes {
   roteiro: (videoId: string) => Promise<unknown>;
   produzir: (videoId: string) => Promise<unknown>;
   auditar: (videoId: string) => Promise<unknown>;
-  ideiaParaVideo: (canalId: string) => Promise<boolean>;
+  ideiaParaVideo: (canalId: string) => Promise<'criou' | 'esperando_voce' | 'sem_ideias'>;
   pedirIdeias: (canalId: string) => Promise<unknown>;
   avisar: (canalId: string, texto: string) => Promise<unknown>;
 }
@@ -97,13 +99,16 @@ const acoesPadrao: Acoes = {
     await agir(videoId, 'metadados');
   },
   ideiaParaVideo: async (canalId) => {
+    // só o que você aprovou vira vídeo; ideias apenas propostas esperam a sua resposta no chat
     const { rows } = await pool.query<{ id: string }>(
-      `SELECT id FROM video_ideas WHERE channel_id = $1 AND status IN ('aprovada','proposta')
-        ORDER BY (status = 'aprovada') DESC, created_at, id LIMIT 1`, [canalId]);
-    if (!rows[0]) return false;
-    const { criarVideosDeIdeias } = await import('./agentes.ts');
-    await criarVideosDeIdeias(canalId, [rows[0].id]);
-    return true;
+      `SELECT id FROM video_ideas WHERE channel_id = $1 AND status = 'aprovada' ORDER BY created_at, id LIMIT 1`, [canalId]);
+    if (rows[0]) {
+      const { criarVideosDeIdeias } = await import('./agentes.ts');
+      await criarVideosDeIdeias(canalId, [rows[0].id]);
+      return 'criou';
+    }
+    const { rows: p } = await pool.query(`SELECT 1 FROM video_ideas WHERE channel_id = $1 AND status = 'proposta' LIMIT 1`, [canalId]);
+    return p[0] ? 'esperando_voce' : 'sem_ideias';
   },
   pedirIdeias: async (canalId) => (await import('./agentes.ts')).enviar(canalId, 'pauteiro', 'Sugira mais 10 ideias novas para o canal.'),
   avisar: async (canalId, texto) => {
@@ -170,8 +175,8 @@ export async function voltaCanal(canalId: string, mem: Memoria, acoes: Acoes = a
         await acoes.auditar(passo.videoId);
         break;
       case 'nova_ideia': {
-        const criou = await acoes.ideiaParaVideo(canalId);
-        if (!criou && (mem.ultimoPedido.get(canalId) ?? 0) + ESPERA_PAUTEIRO_MS < agora) {
+        const r = await acoes.ideiaParaVideo(canalId);
+        if (r === 'sem_ideias' && (mem.ultimoPedido.get(canalId) ?? 0) + ESPERA_PAUTEIRO_MS < agora) {
           mem.ultimoPedido.set(canalId, agora);
           await acoes.pedirIdeias(canalId);
         }

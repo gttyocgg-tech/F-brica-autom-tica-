@@ -69,7 +69,7 @@ export function resumoDaEquipe(r: Pick<CanalCriado, 'pauteiro' | 'designer'>): s
   if (r.pauteiro === 'iniciado') partes.push('O Pauteiro já começou a buscar as 10 primeiras ideias.');
   else partes.push('Para o Pauteiro buscar ideias, falta a chave de IA (ANTHROPIC_API_KEY ou GEMINI_API_KEY) no Railway.');
   if (r.designer === 'iniciado' || r.pauteiro === 'iniciado') partes.push('Acompanhe no escritório; as imagens aparecem no cartão do canal e as ideias no chat.');
-  if (r.pauteiro === 'iniciado') partes.push('Piloto automático ligado: a equipe transforma as ideias em vídeo sozinha (roteiro, narração, imagens, montagem e auditoria) e para em "Aguardando você" para você aprovar e publicar.');
+  if (r.pauteiro === 'iniciado') partes.push('Piloto automático ligado: o Pauteiro manda as ideias no chat; cada ideia que você aprovar vira vídeo sozinha (roteiro, narração, imagens, montagem e auditoria) e para em "Aguardando você" para você publicar.');
   return partes.join(' ');
 }
 export const criarVideo = (v: { canalId: string; titulo: string; roteiro: string; fonte?: string }) => call<{ id: string }>('POST', '/videos', v);

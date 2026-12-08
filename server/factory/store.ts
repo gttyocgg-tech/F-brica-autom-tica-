@@ -64,7 +64,25 @@ export interface ChannelMeta {
   referenceThumbs: string;
   editingIdea: string;
   createdAt: number;
+  /** Id do mesmo canal no banco do painel (para ligar pastas e agentes). */
+  painelId?: string;
+  /** Duração-alvo dos vídeos, em minutos. */
+  minutos?: number;
 }
+
+/** Pasta fixa do canal (identidade, voz, referências). Fica em canais/<canal>/_canal/. */
+export const AREA_PASTAS = ['perfil', 'banner', 'titulos-e-capas', 'referencias', 'voz'] as const;
+export type AreaPasta = (typeof AREA_PASTAS)[number];
+export type Aprovacao = 'pendente' | 'aprovado' | 'recusado';
+export interface AreaEstado {
+  perfil: Aprovacao;
+  banner: Aprovacao;
+  voz: Aprovacao;
+  /** Amostras de voz geradas (a aprovada vira a voz do canal). */
+  amostras: { arquivo: string; voiceId: string; nome: string }[];
+  vozAprovada?: { voiceId: string; nome: string };
+}
+export interface AreaArquivo { name: string; size: number; at: number; pasta: AreaPasta }
 
 export type StageStatus = 'pendente' | 'trabalhando' | 'revisao' | 'aprovado' | 'devolvido';
 
@@ -132,11 +150,75 @@ export class FactoryStore {
       referenceThumbs: clip(input.referenceThumbs, 2000),
       editingIdea: clip(input.editingIdea, 2000),
       createdAt: this.now(),
+      ...(input.painelId ? { painelId: clip(input.painelId, 64) } : {}),
+      ...(Number.isInteger(input.minutos) && input.minutos! > 0 && input.minutos! <= 180 ? { minutos: input.minutos } : {}),
     };
     const dir = path.join(this.channelsDir, id);
     fs.mkdirSync(path.join(dir, '_lixeira'), { recursive: true });
+    for (const p of AREA_PASTAS) fs.mkdirSync(path.join(dir, '_canal', p), { recursive: true });
     this.writeJson(path.join(dir, 'channel.json'), meta);
     return meta;
+  }
+
+  /* ---------------------- pasta fixa do canal (_canal) ---------------------- */
+
+  private areaDir(channel: string): string {
+    const dir = path.join(this.channelDir(channel), '_canal');
+    for (const p of AREA_PASTAS) fs.mkdirSync(path.join(dir, p), { recursive: true });
+    return dir;
+  }
+
+  /** Guarda um arquivo na pasta fixa do canal (perfil, banner, titulos-e-capas, referencias, voz). */
+  writeAreaFile(channel: string, pasta: string, name: string, data: Buffer): AreaArquivo {
+    if (!(AREA_PASTAS as readonly string[]).includes(pasta)) throw new FactoryError('bad_request', 'pasta inválida');
+    if (data.length > MAX_FILE_BYTES) throw new FactoryError('too_large', 'arquivo grande demais');
+    const parts = safeRelative(name);
+    if (parts.length !== 1) throw new FactoryError('bad_request', 'nome inválido');
+    const base = path.join(this.areaDir(channel), pasta);
+    const target = this.inside(base, parts);
+    if (fs.existsSync(target) && fs.lstatSync(target).isSymbolicLink()) throw new FactoryError('forbidden', 'caminho não permitido');
+    fs.writeFileSync(target, data);
+    return { name: parts[0], size: data.length, at: this.now(), pasta: pasta as AreaPasta };
+  }
+
+  listArea(channel: string): AreaArquivo[] {
+    const dir = this.areaDir(channel);
+    const out: AreaArquivo[] = [];
+    for (const pasta of AREA_PASTAS) {
+      for (const e of fs.readdirSync(path.join(dir, pasta), { withFileTypes: true })) {
+        if (!e.isFile() || e.name.startsWith('.')) continue;
+        const st = fs.statSync(path.join(dir, pasta, e.name));
+        out.push({ name: e.name, size: st.size, at: st.mtimeMs, pasta });
+      }
+    }
+    return out.sort((a, b) => b.at - a.at);
+  }
+
+  readAreaFile(channel: string, pasta: string, name: string): Buffer {
+    if (!(AREA_PASTAS as readonly string[]).includes(pasta)) throw new FactoryError('bad_request', 'pasta inválida');
+    const parts = safeRelative(name);
+    if (parts.length !== 1) throw new FactoryError('bad_request', 'nome inválido');
+    const base = path.join(this.areaDir(channel), pasta);
+    const target = this.inside(base, parts);
+    if (!fs.existsSync(target) || !fs.statSync(target).isFile()) throw new FactoryError('not_found', 'arquivo não encontrado');
+    this.assertInside(base, fs.realpathSync(target));
+    return fs.readFileSync(target);
+  }
+
+  getAreaState(channel: string): AreaEstado {
+    const s = this.readJson<Partial<AreaEstado>>(path.join(this.areaDir(channel), 'estado.json')) ?? {};
+    const ap = (v: unknown): Aprovacao => (v === 'aprovado' || v === 'recusado' ? v : 'pendente');
+    return {
+      perfil: ap(s.perfil), banner: ap(s.banner), voz: ap(s.voz),
+      amostras: Array.isArray(s.amostras) ? s.amostras : [],
+      ...(s.vozAprovada ? { vozAprovada: s.vozAprovada } : {}),
+    };
+  }
+
+  setAreaState(channel: string, patch: Partial<AreaEstado>): AreaEstado {
+    const next = { ...this.getAreaState(channel), ...patch };
+    this.writeJson(path.join(this.areaDir(channel), 'estado.json'), next);
+    return next;
   }
 
   listChannels(): (ChannelMeta & { videos: number })[] {

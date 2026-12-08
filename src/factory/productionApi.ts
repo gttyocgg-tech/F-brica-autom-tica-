@@ -42,7 +42,8 @@ async function call<T>(method: string, path: string, body?: unknown): Promise<T>
 }
 
 export const listar = () => call<PLista>('GET', '/producao');
-export const criarCanal = (nome: string, vozId: string) => call<{ id: string }>('POST', '/canais', { nome, vozId });
+export type CanalCriado = { id: string; vozOk: boolean; pauteiro: 'iniciado' | 'sem_ia' | 'ja_existia' };
+export const criarCanal = (nome: string, vozId: string, nicho = '') => call<CanalCriado>('POST', '/canais', { nome, vozId, nicho });
 export const criarVideo = (v: { canalId: string; titulo: string; roteiro: string; fonte?: string }) => call<{ id: string }>('POST', '/videos', v);
 export const agir = (id: string, acao: PAcao) => call<Record<string, unknown>>('POST', `/videos/${encodeURIComponent(id)}/${acao}`);
 

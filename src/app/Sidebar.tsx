@@ -225,7 +225,7 @@ function AgentsTab({ mode, onPicked, onNewChannel }: { mode: DataMode; onPicked?
 }
 
 /** Grava a voz do canal no servidor (e cria o canal lá, se ainda não existir). */
-async function definirVoz(nome: string) {
+async function definirVoz(nome: string, nicho: string) {
   if (!getAdminToken()) {
     window.alert('Entre como administrador em Configurações → Ferramentas primeiro.');
     return;
@@ -233,8 +233,10 @@ async function definirVoz(nome: string) {
   const voz = window.prompt(`ID da voz no ElevenLabs para "${nome}":`);
   if (voz === null) return;
   try {
-    await criarCanal(nome, voz.trim());
-    window.alert(voz.trim() ? 'Voz salva.' : 'Canal ativado no servidor (ainda sem voz).');
+    const r = await criarCanal(nome, voz.trim(), nicho);
+    window.alert(
+      `${voz.trim() ? 'Voz salva.' : 'Canal ativado no servidor (ainda sem voz).'}${r.pauteiro === 'iniciado' ? ' O Pauteiro já começou a buscar ideias: veja no escritório e no chat.' : r.pauteiro === 'sem_ia' ? ' Falta a chave de IA no Railway para os agentes trabalharem.' : ''}`,
+    );
   } catch (e) {
     window.alert(e instanceof PainelError ? e.message : 'Não consegui salvar a voz.');
   }
@@ -269,7 +271,7 @@ function MyChannels({ onNewChannel }: { onNewChannel: () => void }) {
               </span>
               <button
                 type="button"
-                onClick={() => void definirVoz(c.name)}
+                onClick={() => void definirVoz(c.name, c.niche)}
                 className="shrink-0 rounded px-1.5 py-0.5 text-[11px] text-ink-400 hover:text-brand"
                 aria-label={`Voz de ${c.name}`}
               >

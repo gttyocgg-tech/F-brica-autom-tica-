@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { cx } from '../app/ui.tsx';
 import { addChannel, getChannels, LANGUAGES, type ChannelFormat, type ChannelOrigin } from './channelStore.ts';
 import { getAdminToken } from './keysApi.ts';
+import { useOfficeStore } from '../state/store.ts';
 import { criarCanal, PainelError } from './productionApi.ts';
 
 const field = 'w-full rounded-md border border-ink-700 bg-ink-850 px-2.5 py-2 text-sm text-ink-100 placeholder:text-ink-500 focus:border-brand focus:outline-none';
@@ -19,16 +20,27 @@ export function NewChannelDialog({ onClose }: { onClose: () => void }) {
   const [voz, setVoz] = useState('');
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
+  const [done, setDone] = useState('');
+  const live = useOfficeStore((st) => st.connection.mode === 'live');
 
   const save = async () => {
     if (!origin || saving) return;
     if (!name.trim()) return setError('Escreva o nome do canal.');
     if (getChannels().some((c) => c.name.toLowerCase() === name.trim().toLowerCase())) return setError('Já existe um canal com esse nome.');
-    // com a senha de administrador, o canal também nasce no servidor (é ele que produz os vídeos)
+    // ao vivo, o canal precisa nascer no servidor: é ele que roda os agentes
+    let aviso = '';
+    if (live && !getAdminToken()) {
+      return setError('Antes, entre como administrador em Configurações → Ferramentas (cole a AGENT_OFFICE_TOKEN). Sem isso os agentes não conseguem trabalhar neste canal.');
+    }
     if (getAdminToken()) {
       setSaving(true);
       try {
-        await criarCanal(name.trim(), voz.trim());
+        const r = await criarCanal(name.trim(), voz.trim(), niche.trim());
+        aviso = r.pauteiro === 'iniciado'
+          ? 'O Pauteiro já começou a buscar as 10 primeiras ideias. Veja no escritório e, em alguns segundos, no chat (balão à direita).'
+          : r.pauteiro === 'sem_ia'
+            ? 'Canal criado. Para os agentes trabalharem, falta colocar a chave de IA no Railway (ANTHROPIC_API_KEY ou GEMINI_API_KEY).'
+            : 'Canal já existia no servidor; usei o que estava lá.';
       } catch (e) {
         setSaving(false);
         return setError(e instanceof PainelError ? e.message : 'Não consegui criar o canal no servidor.');
@@ -46,6 +58,7 @@ export function NewChannelDialog({ onClose }: { onClose: () => void }) {
       editingIdea: idea.trim(),
     });
     if (!ch) return setError('Já existe um canal com esse nome.');
+    if (aviso) return setDone(aviso);
     onClose();
   };
 
@@ -59,7 +72,14 @@ export function NewChannelDialog({ onClose }: { onClose: () => void }) {
           </button>
         </div>
 
-        {!origin ? (
+        {done ? (
+          <div className="grid gap-3">
+            <p role="status" className="text-sm text-ink-100">{done}</p>
+            <button type="button" onClick={onClose} className="rounded-md border border-brand/60 bg-brand/10 px-3 py-2 text-sm font-medium text-brand hover:bg-brand/20">
+              Entendi
+            </button>
+          </div>
+        ) : !origin ? (
           <div className="grid gap-2">
             <Choice title="Criar um canal do zero" text="Você define o nicho, o idioma e o estilo. Os agentes montam a produção." onClick={() => setOrigin('novo')} />
             <Choice title="Importar um canal que já existe" text="Informe o link do canal. A conexão com o YouTube vem numa etapa futura." onClick={() => setOrigin('importado')} />

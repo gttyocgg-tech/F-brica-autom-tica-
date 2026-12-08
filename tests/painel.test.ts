@@ -42,6 +42,29 @@ describe.skipIf(!DB)('/api/painel', () => {
     expect((await pool.query(`SELECT voice_id FROM voice_profiles WHERE channel_id = $1`, [json(a).id])).rows[0].voice_id).toBe('trocadavoz1');
   });
 
+  it('canal novo dispara o Pauteiro (uma vez) e guarda o nicho; sem chave de IA não dispara', async () => {
+    const { criarCanal } = await import('../server/factory/painel.ts');
+    const corpo = (r: { body: unknown }) => r.body as Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
+    const chamadas: [string, string][] = [];
+    const nome = `Zumbi ${crypto.randomUUID().slice(0, 8)}`;
+    vi.stubEnv('ANTHROPIC_API_KEY', 'x');
+    const a = await criarCanal({ nome, vozId: 'abcdefghij', nicho: 'apocalipse' }, (id, n) => { chamadas.push([id, n]); });
+    expect(corpo(a).pauteiro).toBe('iniciado');
+    expect(chamadas).toEqual([[corpo(a).id, 'apocalipse']]);
+    expect((await pool.query(`SELECT niche FROM channels WHERE id = $1`, [corpo(a).id])).rows[0].niche).toBe('apocalipse');
+    // mesmo nome de novo: o canal já existia, não dispara de novo
+    const b = await criarCanal({ nome, vozId: 'abcdefghij', nicho: 'outro' }, (id, n) => { chamadas.push([id, n]); });
+    expect(corpo(b).pauteiro).toBe('ja_existia');
+    expect(chamadas).toHaveLength(1);
+    // sem chave de IA
+    vi.stubEnv('ANTHROPIC_API_KEY', '');
+    vi.stubEnv('GEMINI_API_KEY', '');
+    const c = await criarCanal({ nome: `Sem ia ${crypto.randomUUID().slice(0, 8)}`, vozId: 'abcdefghij' }, () => { chamadas.push(['x', 'x']); });
+    expect(corpo(c).pauteiro).toBe('sem_ia');
+    expect(chamadas).toHaveLength(1);
+    vi.unstubAllEnvs();
+  });
+
   it('canal sem voz: cria no servidor e a voz vem depois pelo mesmo nome', async () => {
     const nome = `Sem voz ${crypto.randomUUID().slice(0, 8)}`;
     const a = await call('POST', '/api/painel/canais', { nome });

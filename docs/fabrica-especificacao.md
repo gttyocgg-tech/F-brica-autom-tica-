@@ -259,3 +259,9 @@ Pontos de atenção: a política de `slots.ts` (3 horários fixos, máx. 2/dia, 
 - `server/presenca.ts`: quando um agente do servidor trabalha (chat, roteiro, narração, imagens, auditoria, metadados, pauta), o servidor manda ao escritório o mesmo tipo de evento dos hooks. O personagem aparece (Pauteiro, Roteirista, Narrador, Designer, Auditor, Publicador, Mordomo), fica "trabalhando" com o cronômetro e termina junto com o trabalho.
 - Um personagem por canal e por função. Se o motor falhar, o trabalho real não é afetado. Processos sem painel (workers) ignoram.
 - O render roda em outro processo e ainda não mostra o Editor trabalhando.
+
+## Canal novo põe o Pauteiro para trabalhar
+
+- Ao criar um canal em "+ Canal" (ou tocar em "voz" num canal que ainda não existe no servidor), com a chave de IA ligada, o servidor manda o Pauteiro buscar as 10 primeiras ideias em segundo plano. Ele aparece no escritório e deixa as ideias no chat do canal.
+- Sem chave de IA: o canal é criado e o painel avisa o que falta. Canal que já existia não dispara de novo.
+- Em modo ao vivo, o painel não deixa criar canal sem a senha de administrador (senão o canal ficaria só no aparelho e nenhum agente trabalharia).

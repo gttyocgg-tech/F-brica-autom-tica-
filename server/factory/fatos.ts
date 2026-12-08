@@ -75,7 +75,7 @@ function lerResultado(texto: string, n: number, fontesExtras: string[] = []): Pi
 export const verificarComGemini: Verificador = async (fatos) => {
   const chave = process.env.GEMINI_API_KEY;
   if (!chave) throw new Error('sem GEMINI_API_KEY');
-  const modelo = process.env.FABRICA_MODELO_FATOS || 'gemini-2.5-flash';
+  const modelo = process.env.FABRICA_MODELO_FATOS || process.env.GEMINI_MODEL?.split(',')[0]?.trim() || 'gemini-3.5-flash-lite';
   const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${modelo}:generateContent`, {
     method: 'POST', signal: AbortSignal.timeout(120_000),
     headers: { 'x-goog-api-key': chave, 'Content-Type': 'application/json' },

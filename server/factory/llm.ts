@@ -30,7 +30,7 @@ export interface Ia { id: string; nome: string; formato: Formato; url: string; c
 interface Conhecida { id: string; env: string; nome: string; modelo: string; formato: Formato; url: string }
 const CONHECIDAS: Conhecida[] = [
   { id: 'anthropic', env: 'ANTHROPIC_API_KEY', nome: 'Claude', modelo: 'claude-sonnet-5-5', formato: 'anthropic', url: '' },
-  { id: 'gemini', env: 'GEMINI_API_KEY', nome: 'Gemini', modelo: 'gemini-2.5-flash', formato: 'gemini', url: '' },
+  { id: 'gemini', env: 'GEMINI_API_KEY', nome: 'Gemini', modelo: 'gemini-3.5-flash-lite', formato: 'gemini', url: '' },
   { id: 'openai', env: 'OPENAI_API_KEY', nome: 'ChatGPT', modelo: 'gpt-4.1-mini', formato: 'openai', url: 'https://api.openai.com/v1' },
   { id: 'openrouter', env: 'OPENROUTER_API_KEY', nome: 'OpenRouter', modelo: 'openrouter/auto', formato: 'openai', url: 'https://openrouter.ai/api/v1' },
   { id: 'deepseek', env: 'DEEPSEEK_API_KEY', nome: 'DeepSeek', modelo: 'deepseek-chat', formato: 'openai', url: 'https://api.deepseek.com/v1' },

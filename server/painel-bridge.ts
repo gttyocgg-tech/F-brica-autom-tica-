@@ -124,7 +124,7 @@ export async function handlePainel(req: IncomingMessage, res: ServerResponse, pa
           });
         }
       }
-      if (api.servicos.includes('voz') && (api.formato === 'elevenlabs' || api.formato === 'openai')) {
+      if (api.servicos.includes('voz') && (api.formato === 'elevenlabs' || api.formato === 'openai' || api.formato === 'beatapi')) {
         const f = { id: api.id, nome: api.nome, tipo: api.formato, url: api.url, chave: api.chave, modelos: api.modelosVoz, voz: api.voz };
         const vozCanal = (await (await import('./factory/db.ts')).pool.query<{ voice_id: string }>(
           `SELECT voice_id FROM voice_profiles ORDER BY created_at DESC LIMIT 1`).catch(() => ({ rows: [] as { voice_id: string }[] }))).rows[0]?.voice_id ?? '';
@@ -132,9 +132,9 @@ export async function handlePainel(req: IncomingMessage, res: ServerResponse, pa
           await provar(`narração · ${m || 'modelo padrão'}`, async () => `áudio de ${Math.round((await sv.falar(f, m, vozCanal, 'Teste de narração.')).length / 1024)} KB`);
         }
       }
-      if (api.servicos.includes('imagem') && (api.formato === 'gemini' || api.formato === 'openai')) {
+      if (api.servicos.includes('imagem') && (api.formato === 'gemini' || api.formato === 'openai' || api.formato === 'beatapi')) {
         const f = { id: api.id, nome: api.nome, formato: api.formato, url: api.url, chave: api.chave, modelos: api.modelosImagem };
-        const m = api.modelosImagem[0] || (api.formato === 'gemini' ? 'gemini-2.5-flash-image' : 'gpt-image-1');
+        const m = api.modelosImagem[0] || (api.formato === 'gemini' ? 'gemini-2.5-flash-image' : api.formato === 'beatapi' ? 'nano-banana-2' : 'gpt-image-1');
         await provar(`imagem · ${m}`, async () => `imagem de ${Math.round((await sv.gerarImagemCom(f, m, 'um farol numa costa rochosa ao entardecer, ilustração', '1:1')).bytes.length / 1024)} KB`);
       }
       return enviar(res, 200, { resultados });

@@ -9,8 +9,8 @@
 import { createCipheriv, createDecipheriv, createHash, randomBytes } from 'node:crypto';
 import { pool } from './db.ts';
 
-export type Formato = 'openai' | 'anthropic' | 'gemini' | 'elevenlabs';
-export const FORMATOS: Formato[] = ['openai', 'anthropic', 'gemini', 'elevenlabs'];
+export type Formato = 'openai' | 'anthropic' | 'gemini' | 'elevenlabs' | 'beatapi';
+export const FORMATOS: Formato[] = ['openai', 'anthropic', 'gemini', 'elevenlabs', 'beatapi'];
 export type Servico = 'texto' | 'voz' | 'imagem';
 /** O que cada formato sabe fazer. */
 export const PODE: Record<Formato, Servico[]> = {
@@ -18,6 +18,7 @@ export const PODE: Record<Formato, Servico[]> = {
   anthropic: ['texto'],
   gemini: ['texto', 'imagem'],
   elevenlabs: ['voz'],
+  beatapi: ['texto', 'voz', 'imagem'],
 };
 
 interface Campos {

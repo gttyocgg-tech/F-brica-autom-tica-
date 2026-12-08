@@ -84,3 +84,46 @@ describe('chave da ElevenLabs com outro nome', () => {
     expect(chaveElevenLabs()).toBeUndefined();
   });
 });
+
+describe('BeatAPI: imagens e voz são tarefas', () => {
+  const fonteImg = { id: 'b', nome: 'BeatAPI', formato: 'beatapi' as const, url: 'https://api.beatapi.io', chave: 'k', modelos: [] };
+  const fila = (chamadas: string[], corpos: unknown[], arquivo: Buffer, tipo: string) =>
+    vi.fn(async (url: string, init?: RequestInit) => {
+      chamadas.push(`${init?.method ?? 'GET'} ${url}`);
+      if (init?.body) corpos.push(JSON.parse(init.body as string));
+      if (url.endsWith('/v1/images/tasks') || url.endsWith('/v1/audios/tasks')) return new Response(JSON.stringify({ data: { id: 'task_1', poll_after_seconds: 0 } }), { status: 201 });
+      if (url.endsWith('/v1/tasks/task_1')) return new Response(JSON.stringify({ data: { status: 'succeeded', output: { media: [{ url: 'https://files.exemplo.com/a' }] } } }));
+      return new Response(arquivo, { headers: { 'content-type': tipo } });
+    });
+
+  it('imagem: cria a tarefa, espera, baixa o arquivo e manda o formato 16:9', async () => {
+    const chamadas: string[] = []; const corpos: unknown[] = [];
+    vi.stubGlobal('fetch', fila(chamadas, corpos, Buffer.from([0x89, 0x50, 0x4e, 0x47, 1, 2]), 'image/png'));
+    const img = await gerarImagemCom(fonteImg, 'nano-banana-2', 'um farol');
+    expect(img.mime).toBe('image/png');
+    expect(chamadas).toEqual(['POST https://api.beatapi.io/v1/images/tasks', 'GET https://api.beatapi.io/v1/tasks/task_1', 'GET https://files.exemplo.com/a']);
+    expect(corpos[0]).toMatchObject({ model: 'nano-banana-2', prompt: 'um farol', aspect_ratio: '16:9' });
+  });
+
+  it('voz: seed-tts-3.0 com voz em português do Brasil', async () => {
+    const chamadas: string[] = []; const corpos: unknown[] = [];
+    vi.stubGlobal('fetch', fila(chamadas, corpos, Buffer.alloc(600, 3), 'audio/mpeg'));
+    const mp3 = await falar({ id: 'b', nome: 'BeatAPI', tipo: 'beatapi', url: 'https://api.beatapi.io', chave: 'k', modelos: [''], voz: '' }, '', 'ignorada', 'Olá, mundo.');
+    expect(mp3.length).toBe(600);
+    expect(corpos[0]).toMatchObject({ model: 'seed-tts-3.0', prompt: 'Olá, mundo.', voice: 'arthur_pt_br', language: 'pt-BR' });
+  });
+
+  it('tarefa que falha mostra o motivo', async () => {
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => url.endsWith('/tasks')
+      ? new Response(JSON.stringify({ data: { id: 'task_2', poll_after_seconds: 0 } }), { status: 201 })
+      : new Response(JSON.stringify({ data: { status: 'failed', error: { message: 'conteúdo bloqueado' } } }))));
+    await expect(gerarImagemCom(fonteImg, 'nano-banana-2', 'x')).rejects.toThrow(/conteúdo bloqueado/);
+  });
+
+  it('conta grátis recusa a voz (403): o erro conta o motivo e a troca segue para a próxima API', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => new Response('{"error":{"code":"forbidden","message":"Model seed-tts-3.0 is not available on free credit"}}', { status: 403 })));
+    await expect(falar({ id: 'b', nome: 'BeatAPI', tipo: 'beatapi', url: 'https://api.beatapi.io', chave: 'k', modelos: [''], voz: '' }, 'seed-tts-3.0', '', 'oi')).rejects.toThrow(/403.*free credit/);
+    anotarFalha('b', 'recusou (403): free credit');
+    expect(ordenarPorDisponivel([{ id: 'b' }, { id: 'outra' }]).map((x) => x.id)).toEqual(['outra', 'b']);
+  });
+});

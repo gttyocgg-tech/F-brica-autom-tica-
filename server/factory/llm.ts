@@ -22,9 +22,9 @@ export class LlmError extends Error {
 }
 
 export type Provedor = string;
-export type Formato = 'anthropic' | 'gemini' | 'openai';
+export type Formato = 'anthropic' | 'gemini' | 'openai' | 'beatapi';
 /** Uma IA pronta para chamar: url vazia = endereço oficial do formato. */
-export interface Ia { id: string; nome: string; formato: Formato; url: string; chave: string; modelos: string[]; doPainel?: boolean }
+export interface Ia { id: string; nome: string; formato: Formato; url: string; chave: string; modelos: string[]; doPainel?: boolean; soBearer?: boolean }
 
 interface Conhecida { id: string; env: string; nome: string; modelo: string; formato: Formato; url: string }
 const CONHECIDAS: Conhecida[] = [
@@ -45,7 +45,7 @@ const CONHECIDAS: Conhecida[] = [
 ];
 
 const lista = (v: string | undefined) => (v ?? '').split(',').map((x) => x.trim()).filter(Boolean);
-const FORMATOS: Formato[] = ['openai', 'anthropic', 'gemini'];
+const FORMATOS: Formato[] = ['openai', 'anthropic', 'gemini', 'beatapi'];
 
 /** IAs das variáveis de ambiente (Railway). */
 export function iasDoAmbiente(): Ia[] {
@@ -54,6 +54,11 @@ export function iasDoAmbiente(): Ia[] {
     url: (c.id === 'openai' && process.env.OPENAI_BASE_URL) || c.url,
     modelos: lista(process.env[`${c.id.toUpperCase()}_MODEL`]).length ? lista(process.env[`${c.id.toUpperCase()}_MODEL`]) : [c.modelo],
   }));
+  if (process.env.BEATAPI_API_KEY) {
+    const m = lista(process.env.BEATAPI_MODEL);
+    out.push({ id: 'beatapi', nome: 'BeatAPI', formato: 'beatapi', url: 'https://api.beatapi.io', chave: process.env.BEATAPI_API_KEY,
+      modelos: m.length ? m : ['claude-sonnet-5-5'] });
+  }
   // qualquer outra: IA_<nome>_URL + IA_<nome>_KEY (+ _MODEL, _FORMATO, _NOME), sem limite de quantidade
   for (const k of Object.keys(process.env).sort()) {
     const m = /^IA_(.+)_URL$/.exec(k);
@@ -123,8 +128,20 @@ async function chamar(url: string, init: RequestInit): Promise<unknown> {
   return r.json();
 }
 
+/** Endereço de texto da BeatAPI (api.beatapi.io → direct.beatapi.io; qualquer outro endereço fica como está). */
+export const textoBeatapi = (url: string) => {
+  const u = (url || 'https://api.beatapi.io').replace(/\/+$/, '').replace(/\/v1$/, '');
+  return u.replace('//api.beatapi.io', '//direct.beatapi.io').replace('//api-asia.beatapi.io', '//direct.beatapi.io');
+};
+
 /** Chama uma IA com um modelo. Devolve o texto (vazio se a IA não respondeu nada). */
 export async function perguntar(d: Ia, modelo: string, system: string, msgs: Msg[], json = false): Promise<string> {
+  if (d.formato === 'beatapi') {
+    // texto da BeatAPI sai pelo endereço "direct": Claude só pelo formato Messages, o resto pelo formato OpenAI
+    const raiz = textoBeatapi(d.url);
+    const claude = /^claude/i.test(modelo);
+    return perguntar({ ...d, soBearer: true, formato: claude ? 'anthropic' : 'openai', url: claude ? raiz : `${raiz}/v1` }, modelo, system, msgs, json);
+  }
   const propria = Boolean(d.url) && !CONHECIDAS.some((c) => c.url && c.url === d.url);
   const base = d.url.replace(/\/+$/, '');
   if (d.formato === 'gemini') {
@@ -146,7 +163,7 @@ export async function perguntar(d: Ia, modelo: string, system: string, msgs: Msg
     const url = /\/messages$/.test(raiz) ? raiz : /\/v1$/.test(raiz) ? `${raiz}/messages` : `${raiz}/v1/messages`;
     const j = (await chamar(url, {
       method: 'POST',
-      headers: { 'x-api-key': d.chave, ...(propria ? { Authorization: `Bearer ${d.chave}` } : {}), 'anthropic-version': '2023-06-01', 'Content-Type': 'application/json' },
+      headers: { ...(d.soBearer ? {} : { 'x-api-key': d.chave }), ...(propria || d.soBearer ? { Authorization: `Bearer ${d.chave}` } : {}), 'anthropic-version': '2023-06-01', 'Content-Type': 'application/json' },
       body: JSON.stringify({
         model: modelo,
         max_tokens: 8000,

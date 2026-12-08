@@ -120,7 +120,7 @@ export const cancelarVideo = (id: string) => call<{ apagado: boolean; titulo: st
 export const podeCancelar = (v: PVideo): boolean => !['enviando', 'enviado', 'publicado'].includes(v.estado);
 
 // ---------- APIs de IA (qualquer site que venda API) ----------
-export type IaFormato = 'openai' | 'anthropic' | 'gemini' | 'elevenlabs';
+export type IaFormato = 'openai' | 'anthropic' | 'gemini' | 'elevenlabs' | 'beatapi';
 export type IaServico = 'texto' | 'voz' | 'imagem';
 export interface IaApi {
   id: string; nome: string; descricao: string; formato: IaFormato; url: string; chaveFim: string; servicos: IaServico[];

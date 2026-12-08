@@ -54,8 +54,50 @@ async function pedir(url: string, init: RequestInit, ms: number): Promise<Respon
 }
 const semBarra = (u: string) => u.replace(/\/+$/, '');
 
+// ---------- BeatAPI: imagens e voz são tarefas (cria, espera, baixa) ----------
+const dormir = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
+const BEAT = 'https://api.beatapi.io';
+
+/** Cria a tarefa, espera ficar pronta e devolve o arquivo. Conta grátis: 1 pedido por minuto, então espera e tenta uma vez de novo. */
+export async function tarefaBeatapi(base: string, chave: string, rota: '/v1/images/tasks' | '/v1/audios/tasks', corpo: Record<string, unknown>): Promise<{ bytes: Buffer; mime: string }> {
+  const raiz = semBarra(base || BEAT).replace(/\/v1$/, '');
+  const cab = { Authorization: `Bearer ${chave}`, 'Content-Type': 'application/json' };
+  type Criada = { data?: { id?: string; poll_after_seconds?: number } };
+  let criada: Criada | undefined;
+  for (let tentativa = 0; tentativa < 2 && !criada; tentativa++) {
+    try {
+      criada = (await (await pedir(`${raiz}${rota}`, { method: 'POST', headers: cab, body: JSON.stringify(corpo) }, 60_000)).json()) as Criada;
+    } catch (e) {
+      const m = (e as Error).message;
+      const espera = /rate_limit_exceeded/.test(m) ? Number(/"retry_after_seconds":\s*(\d+)/.exec(m)?.[1] ?? 60) : 0;
+      if (!espera || tentativa === 1 || espera > 90) throw e;
+      await dormir((espera + 1) * 1000);
+    }
+  }
+  const id = criada?.data?.id;
+  if (!id) throw new Error('a BeatAPI não devolveu o número da tarefa');
+  let espera = (criada?.data?.poll_after_seconds ?? 5) * 1000;
+  const limite = Date.now() + 8 * 60_000;
+  while (Date.now() < limite) {
+    await dormir(espera);
+    const t = (await (await pedir(`${raiz}/v1/tasks/${id}`, { headers: { Authorization: `Bearer ${chave}` } }, 30_000)).json()) as {
+      data?: { status?: string; poll_after_seconds?: number; error?: { message?: string }; output?: { media?: { url?: string }[] } } };
+    const d = t.data;
+    if (d?.status === 'succeeded') {
+      const url = d.output?.media?.[0]?.url;
+      if (!url) throw new Error('a BeatAPI terminou mas não devolveu o arquivo');
+      const arq = await pedir(url, {}, 120_000);
+      const bytes = Buffer.from(await arq.arrayBuffer());
+      return { bytes, mime: arq.headers.get('content-type')?.split(';')[0] || '' };
+    }
+    if (d?.status === 'failed') throw new Error(`a BeatAPI falhou: ${d.error?.message ?? 'sem motivo'}`);
+    espera = (d?.poll_after_seconds ?? 5) * 1000;
+  }
+  throw new Error('a BeatAPI demorou mais de 8 minutos');
+}
+
 // ---------- Narração ----------
-export interface FonteVoz { id: string; nome: string; tipo: 'conta' | 'elevenlabs' | 'openai'; url: string; chave: string; modelos: string[]; voz: string }
+export interface FonteVoz { id: string; nome: string; tipo: 'conta' | 'elevenlabs' | 'openai' | 'beatapi'; url: string; chave: string; modelos: string[]; voz: string }
 
 export async function fontesDeVoz(provedorDoCanal = 'elevenlabs'): Promise<FonteVoz[]> {
   const out: FonteVoz[] = [];
@@ -63,15 +105,31 @@ export async function fontesDeVoz(provedorDoCanal = 'elevenlabs'): Promise<Fonte
     out.push({ id: 'elevenlabs', nome: 'ElevenLabs (sua conta)', tipo: 'conta', url: '', chave: '', modelos: [''], voz: '' });
   }
   for (const a of await painel('voz')) {
-    if (a.formato !== 'elevenlabs' && a.formato !== 'openai') continue;
+    if (a.formato !== 'elevenlabs' && a.formato !== 'openai' && a.formato !== 'beatapi') continue;
     out.push({ id: a.id, nome: a.nome, tipo: a.formato, url: a.url, chave: a.chave, modelos: a.modelosVoz.length ? a.modelosVoz : [''], voz: a.voz });
+  }
+  if (process.env.BEATAPI_API_KEY) {
+    out.push({ id: 'beatapi', nome: 'BeatAPI', tipo: 'beatapi', url: BEAT, chave: process.env.BEATAPI_API_KEY,
+      modelos: [process.env.BEATAPI_VOICE_MODEL || 'seed-tts-3.0'], voz: process.env.BEATAPI_VOICE || '' });
   }
   return ordenarPorDisponivel(out);
 }
 
+/** Voz padrão da BeatAPI para narrar em português do Brasil. */
+export const VOZ_BEATAPI_PADRAO = 'arthur_pt_br';
+
 /** Sintetiza um trecho numa fonte. vozDoCanal = o ID da voz salva no canal (ElevenLabs). */
 export async function falar(f: FonteVoz, modelo: string, vozDoCanal: string, texto: string): Promise<Buffer> {
   if (f.tipo === 'conta') return (await import('./voiceClone.ts')).synth(vozDoCanal, texto);
+  if (f.tipo === 'beatapi') {
+    const voz = f.voz || VOZ_BEATAPI_PADRAO;
+    const idioma = /_pt_br$/i.test(voz) ? 'pt-BR' : /_en$/i.test(voz) ? 'en' : undefined;
+    const r = await tarefaBeatapi(f.url, f.chave, '/v1/audios/tasks', {
+      model: modelo || 'seed-tts-3.0', prompt: texto, voice: voz, ...(idioma ? { language: idioma } : {}), sample_rate: 44100,
+    });
+    if (r.bytes.length < 100) throw new Error('áudio vazio');
+    return r.bytes;
+  }
   if (f.tipo === 'openai') {
     const r = await pedir(`${semBarra(f.url)}/audio/speech`, {
       method: 'POST',
@@ -141,16 +199,20 @@ export async function narrarComTroca(trechos: string[], vozDoCanal: string, prov
 }
 
 // ---------- Imagens ----------
-export interface FonteImagem { id: string; nome: string; formato: 'gemini' | 'openai'; url: string; chave: string; modelos: string[] }
+export interface FonteImagem { id: string; nome: string; formato: 'gemini' | 'openai' | 'beatapi'; url: string; chave: string; modelos: string[] }
 
 const modeloGemini = () => process.env.IMAGE_MODEL || 'gemini-2.5-flash-image';
 
 export async function fontesDeImagem(): Promise<FonteImagem[]> {
   const out: FonteImagem[] = [];
   for (const a of await painel('imagem')) {
-    if (a.formato !== 'gemini' && a.formato !== 'openai') continue;
+    if (a.formato !== 'gemini' && a.formato !== 'openai' && a.formato !== 'beatapi') continue;
     out.push({ id: a.id, nome: a.nome, formato: a.formato, url: a.url, chave: a.chave,
-      modelos: a.modelosImagem.length ? a.modelosImagem : [a.formato === 'gemini' ? modeloGemini() : 'gpt-image-1'] });
+      modelos: a.modelosImagem.length ? a.modelosImagem : [a.formato === 'gemini' ? modeloGemini() : a.formato === 'beatapi' ? 'nano-banana-2' : 'gpt-image-1'] });
+  }
+  if (process.env.BEATAPI_API_KEY) {
+    const m = (process.env.BEATAPI_IMAGE_MODEL ?? '').split(',').map((x) => x.trim()).filter(Boolean);
+    out.push({ id: 'beatapi', nome: 'BeatAPI', formato: 'beatapi', url: BEAT, chave: process.env.BEATAPI_API_KEY, modelos: m.length ? m : ['nano-banana-2'] });
   }
   if (process.env.GEMINI_API_KEY) {
     out.push({ id: 'gemini', nome: 'Gemini (chave da Railway)', formato: 'gemini', url: '', chave: process.env.GEMINI_API_KEY, modelos: [modeloGemini()] });
@@ -175,6 +237,19 @@ const tipoDaImagem = (b: Buffer) =>
   b[0] === 0xff && b[1] === 0xd8 ? 'image/jpeg' : b.subarray(0, 4).toString() === 'RIFF' ? 'image/webp' : 'image/png';
 
 export async function gerarImagemCom(f: FonteImagem, modelo: string, prompt: string, aspecto: Aspecto = '16:9'): Promise<ImagemGerada> {
+  if (f.formato === 'beatapi') {
+    const corpo = { model: modelo, prompt: prompt.slice(0, 5000), aspect_ratio: aspecto, output_format: 'png' };
+    let r: { bytes: Buffer; mime: string };
+    try {
+      r = await tarefaBeatapi(f.url, f.chave, '/v1/images/tasks', corpo);
+    } catch (e) {
+      // modelo que não aceita esse formato de tela: tenta sem escolher o formato
+      if (!/aspect_ratio/i.test((e as Error).message)) throw e;
+      const { aspect_ratio: _tirado, ...semFormato } = corpo;
+      r = await tarefaBeatapi(f.url, f.chave, '/v1/images/tasks', semFormato);
+    }
+    return { bytes: r.bytes, mime: r.mime || tipoDaImagem(r.bytes) };
+  }
   if (f.formato === 'gemini') {
     const raiz = semBarra(f.url) || 'https://generativelanguage.googleapis.com/v1beta';
     const r = await pedir(`${raiz}/models/${modelo}:generateContent`, {

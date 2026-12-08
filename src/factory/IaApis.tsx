@@ -10,10 +10,11 @@ const FORMATO: Record<IaFormato, string> = {
   anthropic: 'Claude (formato Anthropic)',
   gemini: 'Gemini (formato Google)',
   elevenlabs: 'ElevenLabs / compatível (narração)',
+  beatapi: 'BeatAPI (texto, imagens e voz numa chave só)',
 };
 const SERVICO: Record<IaServico, string> = { texto: 'Texto (ideias, roteiro, auditoria)', voz: 'Narração', imagem: 'Imagens' };
 const CURTO: Record<IaServico, string> = { texto: 'texto', voz: 'narração', imagem: 'imagens' };
-const PODE: Record<IaFormato, IaServico[]> = { openai: ['texto', 'voz', 'imagem'], anthropic: ['texto'], gemini: ['texto', 'imagem'], elevenlabs: ['voz'] };
+const PODE: Record<IaFormato, IaServico[]> = { openai: ['texto', 'voz', 'imagem'], anthropic: ['texto'], gemini: ['texto', 'imagem'], elevenlabs: ['voz'], beatapi: ['texto', 'voz', 'imagem'] };
 const vazio: IaSalvar = { nome: '', descricao: '', formato: 'openai', url: '', chave: '', servicos: ['texto'], modelos: '', modelosVoz: '', voz: '', modelosImagem: '', ativa: true };
 const campo = 'mt-0.5 w-full rounded border border-ink-700 bg-ink-950 px-2 py-1 text-xs text-ink-100 placeholder:text-ink-500 focus:border-brand focus:outline-none';
 const msgErro = (e: unknown) => (e instanceof PainelError ? e.message : 'Não consegui falar com o servidor.');
@@ -135,7 +136,7 @@ export function IaApis({ onClose }: { onClose: () => void }) {
             </select>
           </label>
           <label className="block text-ink-300">Endereço da API (base URL)
-            <input className={campo} value={form.url} onChange={(e) => set('url', e.target.value)} placeholder="ex.: https://api.site-da-ia.com/v1" inputMode="url" />
+            <input className={campo} value={form.url} onChange={(e) => set('url', e.target.value)} placeholder={form.formato === 'beatapi' ? 'https://api.beatapi.io' : 'ex.: https://api.site-da-ia.com/v1'} inputMode="url" />
           </label>
           <label className="block text-ink-300">Chave da API {form.id && <span className="text-ink-500">(deixe vazio para manter a atual)</span>}
             <input className={campo} type="password" autoComplete="off" value={form.chave} onChange={(e) => set('chave', e.target.value)} placeholder="cole a chave aqui" />
@@ -154,24 +155,24 @@ export function IaApis({ onClose }: { onClose: () => void }) {
           </fieldset>
           {serve('texto') && (
             <label className="block text-ink-300">Modelos de texto (um por linha, o primeiro é o preferido)
-              <textarea className={campo} rows={3} value={form.modelos} onChange={(e) => set('modelos', e.target.value)} placeholder={'ex.:\nclaude-sonnet-4-5\ngpt-4.1\ngemini-2.5-pro'} />
+              <textarea className={campo} rows={3} value={form.modelos} onChange={(e) => set('modelos', e.target.value)} placeholder={form.formato === 'beatapi' ? 'ex.:\nclaude-sonnet-5-5\nclaude-haiku-5-5' : 'ex.:\nclaude-sonnet-4-5\ngpt-4.1\ngemini-2.5-pro'} />
             </label>
           )}
           {serve('voz') && (
             <>
               <label className="block text-ink-300">Modelos de narração (um por linha)
                 <textarea className={campo} rows={2} value={form.modelosVoz} onChange={(e) => set('modelosVoz', e.target.value)}
-                  placeholder={form.formato === 'elevenlabs' ? 'ex.:\neleven_multilingual_v2\neleven_v3' : 'ex.:\ntts-1-hd\ngpt-4o-mini-tts'} />
+                  placeholder={form.formato === 'elevenlabs' ? 'ex.:\neleven_multilingual_v2\neleven_v3' : form.formato === 'beatapi' ? 'ex.:\nseed-tts-3.0' : 'ex.:\ntts-1-hd\ngpt-4o-mini-tts'} />
               </label>
               <label className="block text-ink-300">ID ou nome da voz nesta API {form.formato === 'elevenlabs' && <span className="text-ink-500">(vazio = a mesma voz do canal)</span>}
-                <input className={campo} value={form.voz} onChange={(e) => set('voz', e.target.value)} placeholder={form.formato === 'elevenlabs' ? 'ex.: o ID da voz na ElevenLabs' : 'ex.: onyx'} />
+                <input className={campo} value={form.voz} onChange={(e) => set('voz', e.target.value)} placeholder={form.formato === 'elevenlabs' ? 'ex.: o ID da voz na ElevenLabs' : form.formato === 'beatapi' ? 'ex.: arthur_pt_br' : 'ex.: onyx'} />
               </label>
             </>
           )}
           {serve('imagem') && (
             <label className="block text-ink-300">Modelos de imagem (um por linha)
               <textarea className={campo} rows={2} value={form.modelosImagem} onChange={(e) => set('modelosImagem', e.target.value)}
-                placeholder={form.formato === 'gemini' ? 'ex.:\ngemini-2.5-flash-image' : 'ex.:\ngpt-image-1\nflux-pro'} />
+                placeholder={form.formato === 'gemini' ? 'ex.:\ngemini-2.5-flash-image' : form.formato === 'beatapi' ? 'ex.:\nnano-banana-2\nseedream-5.5\nflux-3.1-image' : 'ex.:\ngpt-image-1\nflux-pro'} />
             </label>
           )}
           <label className="flex items-center gap-2 text-ink-300">

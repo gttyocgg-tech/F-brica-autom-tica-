@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ias, llm, LlmError, perguntar, provedor } from '../server/factory/llm.ts';
 import { limparPausas } from '../server/factory/servicos.ts';
 
-const ehDeIa = (k: string) => /_API_KEY$|^IA_|^CHAT_|_MODEL$|^OPENAI_BASE_URL$|^DATABASE_URL$/.test(k);
+const ehDeIa = (k: string) => /_API_KEY$|^BEATAPI_|^IA_|^CHAT_|_MODEL$|^OPENAI_BASE_URL$|^DATABASE_URL$/.test(k);
 const guardado = Object.fromEntries(Object.entries(process.env).filter(([k]) => ehDeIa(k)));
 function env(o: Record<string, string>) {
   for (const k of Object.keys(process.env)) if (ehDeIa(k)) delete process.env[k];
@@ -17,6 +17,25 @@ afterEach(() => {
 const ok = (corpo: unknown) => new Response(JSON.stringify(corpo), { status: 200 });
 const msgs = [{ role: 'user' as const, text: 'oi' }];
 const ids = async () => (await ias()).map((x) => x.id);
+
+describe('BeatAPI no texto', () => {
+  it('Claude vai pelo formato Messages no endereço direct; os outros pelo formato OpenAI', async () => {
+    env({ BEATAPI_API_KEY: 'bk' });
+    const f = vi.fn(async (url: string) => String(url).endsWith('/messages')
+      ? ok({ content: [{ type: 'text', text: 'do claude' }] })
+      : ok({ choices: [{ message: { content: 'do glm' } }] }));
+    vi.stubGlobal('fetch', f);
+    const [ia] = await ias();
+    expect(ia.id).toBe('beatapi');
+    expect(await perguntar(ia, 'claude-sonnet-5-5', 'sis', msgs)).toBe('do claude');
+    expect(await perguntar(ia, 'glm-5.3', 'sis', msgs)).toBe('do glm');
+    const [u1, i1] = f.mock.calls[0] as unknown as [string, RequestInit];
+    const [u2] = f.mock.calls[1] as unknown as [string];
+    expect(u1).toBe('https://direct.beatapi.io/v1/messages');
+    expect(i1.headers).toMatchObject({ Authorization: 'Bearer bk' });
+    expect(u2).toBe('https://direct.beatapi.io/v1/chat/completions');
+  });
+});
 
 describe('llm com qualquer IA', () => {
   it('lista todas as que têm chave, na ordem, e CHAT_PROVIDER passa uma para a frente', async () => {

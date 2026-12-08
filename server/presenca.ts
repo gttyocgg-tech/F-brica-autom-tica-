@@ -70,6 +70,8 @@ export async function trabalhando<T>(papel: Papel, canal: string, tarefa: string
     emitir({ ...base, kind: 'turn.stop' });
     return r;
   } catch (e) {
+    // o motivo vai para o registro do servidor (Railway): sem isso o painel só mostra "IA falhou"
+    console.error(`[agente] ${p.nome} (${projectName}) falhou em "${tarefa.slice(0, 60)}": ${String((e as Error)?.message ?? e).replace(/(sk-[A-Za-z0-9_-]{6})[A-Za-z0-9_-]+/g, '$1…').slice(0, 400)}`);
     emitir({ ...base, kind: 'tool.error', toolName: 'IA', toolUseId, errorKind: 'failed' });
     emitir({ ...base, kind: 'turn.stop' });
     throw e;

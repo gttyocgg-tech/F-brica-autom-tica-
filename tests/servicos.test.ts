@@ -2,15 +2,15 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { falar, gerarImagemCom, limparPausas, narrarComTroca, ordenarPorDisponivel, anotarFalha, semCredito, type FonteVoz } from '../server/factory/servicos.ts';
 
-const guardado = { db: process.env.DATABASE_URL, clone: process.env.CLONE_API_KEY, gem: process.env.GEMINI_API_KEY };
+const mexe = (k: string) => /^(DATABASE_URL|GEMINI_API_KEY|CLONE_API_KEY|XI_API_KEY)$|eleven/i.test(k);
+const guardado = Object.fromEntries(Object.entries(process.env).filter(([k]) => mexe(k)));
 beforeEach(() => {
-  delete process.env.DATABASE_URL; delete process.env.CLONE_API_KEY; delete process.env.GEMINI_API_KEY;
+  for (const k of Object.keys(process.env)) if (mexe(k)) delete process.env[k];
   limparPausas();
 });
 afterEach(() => {
-  for (const [k, v] of [['DATABASE_URL', guardado.db], ['CLONE_API_KEY', guardado.clone], ['GEMINI_API_KEY', guardado.gem]] as const) {
-    if (v === undefined) delete process.env[k]; else process.env[k] = v;
-  }
+  for (const k of Object.keys(process.env)) if (mexe(k)) delete process.env[k];
+  Object.assign(process.env, guardado);
   vi.unstubAllGlobals();
 });
 const audio = () => new Response(Buffer.alloc(500, 1), { status: 200, headers: { 'content-type': 'audio/mpeg' } });
@@ -70,5 +70,17 @@ describe('API sem crédito vai para o fim da fila por um tempo', () => {
     expect(semCredito('recusou (500): erro interno')).toBe(false);
     anotarFalha('a', 'recusou (429): rate limit');
     expect(ordenarPorDisponivel([{ id: 'a' }, { id: 'b' }]).map((x) => x.id)).toEqual(['b', 'a']);
+  });
+});
+
+describe('chave da ElevenLabs com outro nome', () => {
+  it('aceita "Elevenlabs", ELEVENLABS_API_KEY e XI_API_KEY além de CLONE_API_KEY', async () => {
+    const { chaveElevenLabs } = await import('../server/factory/chaves.ts');
+    for (const nome of ['Elevenlabs', 'ELEVENLABS_API_KEY', 'XI_API_KEY', 'eleven labs key']) {
+      process.env[nome] = 'k-' + nome;
+      expect(chaveElevenLabs()).toBe('k-' + nome);
+      delete process.env[nome];
+    }
+    expect(chaveElevenLabs()).toBeUndefined();
   });
 });

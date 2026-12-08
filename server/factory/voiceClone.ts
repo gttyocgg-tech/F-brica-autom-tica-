@@ -6,12 +6,13 @@ import { createHash } from 'node:crypto';
 import { spawn } from 'node:child_process';
 import { readFile } from 'node:fs/promises';
 import { pool } from './db.ts';
+import { chaveElevenLabs } from './chaves.ts';
 import { setVoice, voiceHash } from './voices.ts';
 
 const PROVIDER = process.env.CLONE_PROVIDER ?? 'elevenlabs';
 const API_KEY = () => {
-  const k = process.env.CLONE_API_KEY;
-  if (!k) throw new Error('CLONE_API_KEY ausente');
+  const k = chaveElevenLabs();
+  if (!k) throw new Error('chave da ElevenLabs ausente (CLONE_API_KEY)');
   return k;
 };
 

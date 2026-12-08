@@ -10,6 +10,8 @@
 // API que acabou o crédito ou recusou a chave fica 15 min de lado (não gasta tempo tentando).
 // ============================================================
 
+import { chaveElevenLabs } from './chaves.ts';
+
 export type Aspecto = '16:9' | '1:1';
 export interface ImagemGerada { bytes: Buffer; mime: string }
 
@@ -57,7 +59,7 @@ export interface FonteVoz { id: string; nome: string; tipo: 'conta' | 'elevenlab
 
 export async function fontesDeVoz(provedorDoCanal = 'elevenlabs'): Promise<FonteVoz[]> {
   const out: FonteVoz[] = [];
-  if (process.env.CLONE_API_KEY && provedorDoCanal === 'elevenlabs') {
+  if (chaveElevenLabs() && provedorDoCanal === 'elevenlabs') {
     out.push({ id: 'elevenlabs', nome: 'ElevenLabs (sua conta)', tipo: 'conta', url: '', chave: '', modelos: [''], voz: '' });
   }
   for (const a of await painel('voz')) {

@@ -42,8 +42,35 @@ async function call<T>(method: string, path: string, body?: unknown): Promise<T>
 }
 
 export const listar = () => call<PLista>('GET', '/producao');
-export type CanalCriado = { id: string; vozOk: boolean; pauteiro: 'iniciado' | 'sem_ia' | 'ja_existia' };
-export const criarCanal = (nome: string, vozId: string, nicho = '') => call<CanalCriado>('POST', '/canais', { nome, vozId, nicho });
+export type CanalCriado = {
+  id: string; vozOk: boolean;
+  pauteiro: 'iniciado' | 'sem_ia' | 'ja_existia';
+  designer: 'iniciado' | 'sem_chave' | 'nao_se_aplica' | 'ja_existia';
+};
+export const criarCanal = (nome: string, vozId: string, nicho = '', origem: 'novo' | 'importado' = 'novo') =>
+  call<CanalCriado>('POST', '/canais', { nome, vozId, nicho, origem });
+
+export interface PIdentidade {
+  perfil: { url: string; criadaEm: string } | null;
+  banner: { url: string; criadaEm: string } | null;
+  estado: 'gerando' | 'erro' | 'ok' | null;
+  erro: string | null;
+}
+export const verIdentidade = (canalId: string) => call<PIdentidade>('GET', `/canais/${encodeURIComponent(canalId)}/identidade`);
+export const refazerIdentidade = (canalId: string, tipo?: 'perfil' | 'banner') =>
+  call<{ ok: boolean }>('POST', `/canais/${encodeURIComponent(canalId)}/identidade`, { tipo });
+
+/** Texto para o aviso depois de criar o canal (o que começou e o que falta). */
+export function resumoDaEquipe(r: Pick<CanalCriado, 'pauteiro' | 'designer'>): string {
+  if (r.pauteiro === 'ja_existia') return 'Esse canal já existia no servidor; usei o que estava lá.';
+  const partes: string[] = [];
+  if (r.designer === 'iniciado') partes.push('O Designer já começou a foto de perfil e o banner.');
+  else if (r.designer === 'sem_chave') partes.push('Para o Designer criar a foto de perfil e o banner, falta a chave de imagens (GEMINI_API_KEY) no Railway.');
+  if (r.pauteiro === 'iniciado') partes.push('O Pauteiro já começou a buscar as 10 primeiras ideias.');
+  else partes.push('Para o Pauteiro buscar ideias, falta a chave de IA (ANTHROPIC_API_KEY ou GEMINI_API_KEY) no Railway.');
+  if (r.designer === 'iniciado' || r.pauteiro === 'iniciado') partes.push('Acompanhe no escritório; as imagens aparecem no cartão do canal e as ideias no chat.');
+  return partes.join(' ');
+}
 export const criarVideo = (v: { canalId: string; titulo: string; roteiro: string; fonte?: string }) => call<{ id: string }>('POST', '/videos', v);
 export const agir = (id: string, acao: PAcao) => call<Record<string, unknown>>('POST', `/videos/${encodeURIComponent(id)}/${acao}`);
 

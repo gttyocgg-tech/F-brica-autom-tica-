@@ -265,3 +265,9 @@ Pontos de atenção: a política de `slots.ts` (3 horários fixos, máx. 2/dia, 
 - Ao criar um canal em "+ Canal" (ou tocar em "voz" num canal que ainda não existe no servidor), com a chave de IA ligada, o servidor manda o Pauteiro buscar as 10 primeiras ideias em segundo plano. Ele aparece no escritório e deixa as ideias no chat do canal.
 - Sem chave de IA: o canal é criado e o painel avisa o que falta. Canal que já existia não dispara de novo.
 - Em modo ao vivo, o painel não deixa criar canal sem a senha de administrador (senão o canal ficaria só no aparelho e nenhum agente trabalharia).
+
+## Designer abre o canal novo (migração 021) e senha lembrada
+
+- Canal criado do zero: o **Designer** começa na hora, gera a foto de perfil (1:1) e o banner (16:9) pelo Gemini (`GEMINI_API_KEY`) e guarda no storage (`channel_branding`, retenção longa). O **Pauteiro** começa junto, com as 10 primeiras ideias. Canal importado não ganha identidade nova.
+- O cartão do canal na lateral mostra as imagens quando ficam prontas (toque para abrir/baixar) e tem "refazer". Rotas: `GET|POST /api/painel/canais/:id/identidade`.
+- A senha de administrador agora fica guardada no aparelho (localStorage): digita uma vez; "Sair do modo administrador" apaga.

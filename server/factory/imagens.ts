@@ -22,7 +22,8 @@ const CHARS_POR_CENA = 600; // ~40 s de narração
 const ESTILO_PADRAO = 'ilustração cinematográfica escura, estilo documentário, alto contraste, sem texto';
 
 export interface ImagemGerada { bytes: Buffer; mime: string }
-export type GeradorImagem = (prompt: string) => Promise<ImagemGerada>;
+export type Aspecto = '16:9' | '1:1';
+export type GeradorImagem = (prompt: string, aspecto?: Aspecto) => Promise<ImagemGerada>;
 
 export class ImagensError extends Error {
   constructor(public code: 'NOT_FOUND' | 'INVALID' | 'UNAVAILABLE', msg: string) { super(msg); }
@@ -31,7 +32,7 @@ export class ImagensError extends Error {
 export const modelo = () => process.env.IMAGE_MODEL || 'gemini-2.5-flash-image';
 
 /** Gerador padrão: API do Gemini (chave em GEMINI_API_KEY). */
-export const gerarComGemini: GeradorImagem = async (prompt) => {
+export const gerarComGemini: GeradorImagem = async (prompt, aspecto = '16:9') => {
   const chave = process.env.GEMINI_API_KEY;
   if (!chave) throw new ImagensError('UNAVAILABLE', 'GEMINI_API_KEY ausente');
   const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${modelo()}:generateContent`, {
@@ -39,7 +40,7 @@ export const gerarComGemini: GeradorImagem = async (prompt) => {
     headers: { 'x-goog-api-key': chave, 'Content-Type': 'application/json' },
     body: JSON.stringify({
       contents: [{ parts: [{ text: prompt }] }],
-      generationConfig: { responseModalities: ['IMAGE'], imageConfig: { aspectRatio: '16:9' } },
+      generationConfig: { responseModalities: ['IMAGE'], imageConfig: { aspectRatio: aspecto } },
     }),
     signal: AbortSignal.timeout(120_000),
   });

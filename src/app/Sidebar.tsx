@@ -6,7 +6,7 @@ import { activityText, formatAgo, formatClock, shortSession } from './format.ts'
 import { activityMatches, groupAgents } from './grouping.ts';
 import { ReadyTab } from '../factory/ReadyTab.tsx';
 import { getAdminToken } from '../factory/keysApi.ts';
-import { criarCanal, PainelError } from '../factory/productionApi.ts';
+import { criarCanal, listar, PainelError, refazerIdentidade, resumoDaEquipe, verIdentidade, type PIdentidade } from '../factory/productionApi.ts';
 import { NewChannelDialog } from '../factory/NewChannelDialog.tsx';
 import { removeChannel, useChannels } from '../factory/channelStore.ts';
 import { channelColor } from '../factory/roles.ts';
@@ -234,12 +234,78 @@ async function definirVoz(nome: string, nicho: string) {
   if (voz === null) return;
   try {
     const r = await criarCanal(nome, voz.trim(), nicho);
-    window.alert(
-      `${voz.trim() ? 'Voz salva.' : 'Canal ativado no servidor (ainda sem voz).'}${r.pauteiro === 'iniciado' ? ' O Pauteiro já começou a buscar ideias: veja no escritório e no chat.' : r.pauteiro === 'sem_ia' ? ' Falta a chave de IA no Railway para os agentes trabalharem.' : ''}`,
-    );
+    window.alert(`${voz.trim() ? 'Voz salva.' : 'Canal ativado no servidor (ainda sem voz).'} ${resumoDaEquipe(r)}`);
   } catch (e) {
     window.alert(e instanceof PainelError ? e.message : 'Não consegui salvar a voz.');
   }
+}
+
+/** Foto de perfil e banner que o Designer criou para o canal (aparecem sozinhos quando ficam prontos). */
+function Identidade({ nome }: { nome: string }) {
+  const [id, setId] = useState<string | null>(null);
+  const [dados, setDados] = useState<PIdentidade | null>(null);
+  const [msg, setMsg] = useState('');
+
+  useEffect(() => {
+    if (!getAdminToken()) return;
+    let vivo = true;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const ciclo = async (n: number) => {
+      try {
+        let canal = id;
+        if (!canal) {
+          canal = (await listar()).canais.find((c) => c.nome.toLowerCase() === nome.toLowerCase())?.id ?? null;
+          if (vivo) setId(canal);
+        }
+        if (!canal) return; // canal ainda só neste aparelho
+        const d = await verIdentidade(canal);
+        if (!vivo) return;
+        setDados(d);
+        // enquanto o Designer trabalha, olha de novo a cada 5 s (no máximo ~5 min)
+        if (d.estado === 'gerando' && n < 60) timer = setTimeout(() => void ciclo(n + 1), 5000);
+      } catch {
+        /* sem rede ou sem senha: o cartão só não mostra as imagens */
+      }
+    };
+    void ciclo(0);
+    return () => { vivo = false; if (timer) clearTimeout(timer); };
+  }, [nome, id]);
+
+  if (!dados || (!dados.perfil && !dados.banner && !dados.estado)) return null;
+  const refazer = async () => {
+    if (!id) return;
+    try {
+      await refazerIdentidade(id);
+      setMsg('Designer refazendo...');
+      setDados({ ...dados, estado: 'gerando', erro: null });
+      setTimeout(() => setId(null), 6000); // volta a olhar
+    } catch (e) {
+      setMsg(e instanceof PainelError ? e.message : 'Não consegui pedir ao Designer.');
+    }
+  };
+  return (
+    <span className="mt-1.5 block">
+      <span className="flex items-center gap-2">
+        {dados.perfil && (
+          <a href={dados.perfil.url} target="_blank" rel="noreferrer" aria-label={`Foto de perfil de ${nome}`}>
+            <img src={dados.perfil.url} alt="" className="h-12 w-12 rounded-full border border-ink-700 object-cover" />
+          </a>
+        )}
+        {dados.banner && (
+          <a href={dados.banner.url} target="_blank" rel="noreferrer" aria-label={`Banner de ${nome}`} className="min-w-0 flex-1">
+            <img src={dados.banner.url} alt="" className="h-12 w-full rounded border border-ink-700 object-cover" />
+          </a>
+        )}
+      </span>
+      <span className="mt-1 block font-mono text-[10px] text-ink-400">
+        {dados.estado === 'gerando' ? 'Designer criando foto de perfil e banner...' : dados.estado === 'erro' ? `Designer não conseguiu: ${dados.erro ?? 'erro'}` : 'Toque na imagem para abrir e baixar.'}
+        {dados.estado !== 'gerando' && (
+          <button type="button" onClick={() => void refazer()} className="ml-2 underline hover:text-brand">refazer</button>
+        )}
+        {msg && <span className="ml-1">{msg}</span>}
+      </span>
+    </span>
+  );
 }
 
 function MyChannels({ onNewChannel }: { onNewChannel: () => void }) {
@@ -268,6 +334,7 @@ function MyChannels({ onNewChannel }: { onNewChannel: () => void }) {
                   {[c.niche, c.language, fmt[c.format]].filter(Boolean).join(' · ')}
                 </span>
                 <span className="block font-mono text-[10px] text-ink-400">0 entregues</span>
+                <Identidade nome={c.name} />
               </span>
               <button
                 type="button"

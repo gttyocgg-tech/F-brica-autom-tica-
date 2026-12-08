@@ -13,6 +13,7 @@ import { auditar } from './gates.ts';
 import { runOriginality } from './originality.ts';
 import { metadadosRota } from './routes-agentes.ts';
 import { provedor } from './llm.ts';
+import { iniciarIdentidade } from './identidade.ts';
 import type { Auth, Reply } from './http-kit.ts';
 
 export interface Resp { status: number; body: unknown }
@@ -56,16 +57,21 @@ export async function listar(): Promise<Resp> {
 export const pedidoInicial = (nicho: string): string =>
   `Este canal acabou de ser criado${nicho ? ` (nicho: ${nicho})` : ''}. Sugira as 10 primeiras ideias de vídeo.`;
 
-export type IniciarPauteiro = (canalId: string, nicho: string) => void;
+/** O que começa sozinho num canal novo: o Designer (perfil e banner) e o Pauteiro (10 ideias). */
+export interface Equipe { designer: (canalId: string) => void; pauteiro: (canalId: string, nicho: string) => void }
 
-const iniciarPadrao: IniciarPauteiro = (canalId, nicho) => {
-  void (async () => {
-    const { enviar } = await import('./agentes.ts');
-    await enviar(canalId, 'pauteiro', pedidoInicial(nicho));
-  })().catch((e) => console.error(`[painel] pauteiro inicial: ${(e as Error).message}`));
+const equipePadrao: Equipe = {
+  designer: (canalId) => { void iniciarIdentidade(canalId); },
+  pauteiro: (canalId, nicho) => {
+    void (async () => {
+      const { enviar } = await import('./agentes.ts');
+      await enviar(canalId, 'pauteiro', pedidoInicial(nicho));
+    })().catch((e) => console.error(`[painel] pauteiro inicial: ${(e as Error).message}`));
+  },
 };
 
-export async function criarCanal(b: Record<string, unknown>, iniciar: IniciarPauteiro = iniciarPadrao): Promise<Resp> {
+export async function criarCanal(b: Record<string, unknown>, equipe: Equipe = equipePadrao): Promise<Resp> {
+  const doZero = b.origem !== 'importado';
   const nicho = typeof b.nicho === 'string' ? b.nicho.trim().slice(0, 40) : ''; 
   const nome = typeof b.nome === 'string' ? b.nome.trim() : '';
   const vozId = typeof b.vozId === 'string' ? b.vozId.trim() : '';
@@ -81,9 +87,12 @@ export async function criarCanal(b: Record<string, unknown>, iniciar: IniciarPau
   });
   if (vozId) await setVoice(id, { provider: 'elevenlabs', voiceId: vozId, rate: 1, pitch: 0, breathMs: 220 });
   // canal novo + chave de IA ligada: o Pauteiro já começa a buscar ideias (sem chave, o chat avisa quando você pedir)
+  // o Designer abre o trabalho (foto de perfil e banner); o Pauteiro vem junto. Cada um precisa da sua chave.
+  const designer = !nova ? 'ja_existia' : !doZero ? 'nao_se_aplica' : process.env.GEMINI_API_KEY ? 'iniciado' : 'sem_chave';
+  if (designer === 'iniciado') equipe.designer(id);
   const pauteiro = !nova ? 'ja_existia' : provedor() ? 'iniciado' : 'sem_ia';
-  if (pauteiro === 'iniciado') iniciar(id, nicho);
-  return { status: 201, body: { id, nome, vozOk: Boolean(vozId), pauteiro } };
+  if (pauteiro === 'iniciado') equipe.pauteiro(id, nicho);
+  return { status: 201, body: { id, nome, vozOk: Boolean(vozId), pauteiro, designer } };
 }
 
 export async function criarVideo(b: Record<string, unknown>): Promise<Resp> {

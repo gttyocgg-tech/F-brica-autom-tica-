@@ -3,7 +3,7 @@ import { cx } from '../app/ui.tsx';
 import { addChannel, getChannels, LANGUAGES, type ChannelFormat, type ChannelOrigin } from './channelStore.ts';
 import { getAdminToken } from './keysApi.ts';
 import { useOfficeStore } from '../state/store.ts';
-import { criarCanal, PainelError } from './productionApi.ts';
+import { criarCanal, PainelError, resumoDaEquipe } from './productionApi.ts';
 
 const field = 'w-full rounded-md border border-ink-700 bg-ink-850 px-2.5 py-2 text-sm text-ink-100 placeholder:text-ink-500 focus:border-brand focus:outline-none';
 const lab = 'mb-1 block font-mono text-[10px] tracking-wide text-ink-400 uppercase';
@@ -35,12 +35,8 @@ export function NewChannelDialog({ onClose }: { onClose: () => void }) {
     if (getAdminToken()) {
       setSaving(true);
       try {
-        const r = await criarCanal(name.trim(), voz.trim(), niche.trim());
-        aviso = r.pauteiro === 'iniciado'
-          ? 'O Pauteiro já começou a buscar as 10 primeiras ideias. Veja no escritório e, em alguns segundos, no chat (balão à direita).'
-          : r.pauteiro === 'sem_ia'
-            ? 'Canal criado. Para os agentes trabalharem, falta colocar a chave de IA no Railway (ANTHROPIC_API_KEY ou GEMINI_API_KEY).'
-            : 'Canal já existia no servidor; usei o que estava lá.';
+        const r = await criarCanal(name.trim(), voz.trim(), niche.trim(), origin);
+        aviso = resumoDaEquipe(r);
       } catch (e) {
         setSaving(false);
         return setError(e instanceof PainelError ? e.message : 'Não consegui criar o canal no servidor.');

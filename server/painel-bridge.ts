@@ -13,6 +13,8 @@ let mod: Promise<typeof import('./factory/painel.ts')> | null = null;
 const carregar = () => (mod ??= import('./factory/painel.ts'));
 let ag: Promise<typeof import('./factory/agentes.ts')> | null = null;
 const carregarAgentes = () => (ag ??= import('./factory/agentes.ts'));
+let idt: Promise<typeof import('./factory/identidade.ts')> | null = null;
+const carregarIdentidade = () => (idt ??= import('./factory/identidade.ts'));
 let ia: Promise<typeof import('./factory/llm.ts')> | null = null;
 const carregarLlm = () => (ia ??= import('./factory/llm.ts'));
 
@@ -48,6 +50,12 @@ export async function handlePainel(req: IncomingMessage, res: ServerResponse, pa
       const r = await p.listar();
       return enviar(res, r.status, r.body);
     }
+    const mid = /^\/api\/painel\/canais\/([^/]+)\/identidade$/.exec(pathname);
+    if (mid && metodo === 'GET') {
+      const id = decodeURIComponent(mid[1]);
+      if (!/^[0-9a-f-]{36}$/i.test(id)) return erro(res, 404, 'NOT_FOUND', 'canal inexistente');
+      return enviar(res, 200, await (await carregarIdentidade()).verIdentidade(id));
+    }
     if (pathname === '/api/painel/chat' && metodo === 'GET') {
       const a = await carregarAgentes();
       const q = new URLSearchParams(search);
@@ -60,6 +68,16 @@ export async function handlePainel(req: IncomingMessage, res: ServerResponse, pa
 
     const b = await corpo(req);
     if (b === null) return erro(res, 413, 'BAD_BODY', 'corpo grande demais');
+    if (mid) {
+      // refazer a foto de perfil e o banner
+      const id = decodeURIComponent(mid[1]);
+      if (!/^[0-9a-f-]{36}$/i.test(id)) return erro(res, 404, 'NOT_FOUND', 'canal inexistente');
+      if (!process.env.GEMINI_API_KEY) return erro(res, 503, 'UNAVAILABLE', 'falta a chave de imagens (GEMINI_API_KEY) no servidor');
+      const ident = await carregarIdentidade();
+      const tipo: ('perfil' | 'banner')[] | undefined = b.tipo === 'perfil' ? ['perfil'] : b.tipo === 'banner' ? ['banner'] : undefined;
+      void ident.iniciarIdentidade(id, undefined, tipo);
+      return enviar(res, 202, { ok: true });
+    }
     if (pathname === '/api/painel/canais') {
       const r = await p.criarCanal(b);
       return enviar(res, r.status, r.body);

@@ -1,6 +1,6 @@
 /**
  * Cofre de chaves (cliente). O valor da chave só vai do seu aparelho para o servidor, uma vez;
- * ele nunca volta. A senha de administrador fica só nesta aba (sessionStorage) e some ao fechar.
+ * ele nunca volta. A senha de administrador fica guardada neste aparelho (localStorage) até você tocar em "Sair do modo administrador".
  */
 export interface KeyStatus {
   id: string;
@@ -15,7 +15,15 @@ const ADMIN_KEY = 'fabrica:admin';
 
 export function getAdminToken(): string {
   try {
-    return sessionStorage.getItem(ADMIN_KEY) ?? '';
+    const guardada = localStorage.getItem(ADMIN_KEY);
+    if (guardada) return guardada;
+    // versões antigas guardavam só na aba: passa para o aparelho para não pedir de novo
+    const daAba = sessionStorage.getItem(ADMIN_KEY);
+    if (daAba) {
+      localStorage.setItem(ADMIN_KEY, daAba);
+      return daAba;
+    }
+    return '';
   } catch {
     return '';
   }
@@ -23,8 +31,11 @@ export function getAdminToken(): string {
 
 export function setAdminToken(v: string): void {
   try {
-    if (v) sessionStorage.setItem(ADMIN_KEY, v);
-    else sessionStorage.removeItem(ADMIN_KEY);
+    if (v) localStorage.setItem(ADMIN_KEY, v);
+    else {
+      localStorage.removeItem(ADMIN_KEY);
+      sessionStorage.removeItem(ADMIN_KEY);
+    }
   } catch {
     /* sem armazenamento: vale só até recarregar */
   }

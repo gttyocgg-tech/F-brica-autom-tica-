@@ -68,7 +68,7 @@ export function KeysSection() {
           setPass('');
         }}
       >
-        <p className="text-[11px] leading-snug text-ink-400">Para ver ou trocar as chaves, entre como administrador (o token principal do servidor). Ele fica só nesta aba.</p>
+        <p className="text-[11px] leading-snug text-ink-400">Para ver ou trocar as chaves, entre como administrador (o token principal do servidor). Ele fica guardado neste aparelho: você só digita uma vez.</p>
         <input type="password" autoComplete="off" aria-label="Senha de administrador" placeholder="Senha de administrador" className={input} value={pass} onChange={(e) => setPass(e.target.value)} />
         {error && <p role="alert" className="text-[11px] text-state-error">{error}</p>}
         <button type="submit" className={`${btn} w-full border-brand/60 bg-brand/10 text-brand`}>Entrar</button>

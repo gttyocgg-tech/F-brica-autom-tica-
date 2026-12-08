@@ -15,7 +15,7 @@ import { assertBudget } from './budget.ts';
 import { killSwitchOn } from './settings.ts';
 import { addAsset, attachLicense } from './assets.ts';
 import { preflightAssetPorId } from './preflight.ts';
-import { synth as sintetizarElevenLabs } from './voiceClone.ts';
+import { narrarComTroca } from './servicos.ts';
 
 export const MAX_TRECHO = 2500;
 export const MAX_CHARS_VIDEO = 60_000;
@@ -44,9 +44,10 @@ export class NarracaoError extends Error {
   constructor(public code: 'NOT_FOUND' | 'INVALID' | 'CONFLICT' | 'UNAVAILABLE', msg: string) { super(msg); }
 }
 
-export interface Narrada { assetId: string; key: string; chars: number; trechos: number; reaproveitada: boolean; preflight: boolean }
+export interface Narrada { assetId: string; key: string; chars: number; trechos: number; reaproveitada: boolean; preflight: boolean; via?: string }
 
-export async function narrarVideo(videoId: string, sintetizar: Sintetizador = sintetizarElevenLabs): Promise<Narrada> {
+/** Sem `sintetizar`: usa todas as APIs de narração, trocando sozinho quando uma falha (servicos.ts). */
+export async function narrarVideo(videoId: string, sintetizar?: Sintetizador): Promise<Narrada> {
   if (await killSwitchOn()) throw new NarracaoError('UNAVAILABLE', 'kill switch ligado');
 
   const { rows: v } = await pool.query<{ channel_id: string }>(`SELECT channel_id FROM videos WHERE id = $1`, [videoId]);
@@ -56,7 +57,6 @@ export async function narrarVideo(videoId: string, sintetizar: Sintetizador = si
   const { rows: vp } = await pool.query<{ provider: string; voice_id: string; profile_hash: string }>(
     `SELECT provider, voice_id, profile_hash FROM voice_profiles WHERE channel_id = $1`, [v[0].channel_id]);
   if (!vp[0]) throw new NarracaoError('INVALID', 'canal sem perfil de voz');
-  if (vp[0].provider !== 'elevenlabs') throw new NarracaoError('INVALID', `provedor de voz sem suporte para narracao: ${vp[0].provider}`);
 
   const texto = s[0].texto.trim();
   if (texto.length < 20) throw new NarracaoError('INVALID', 'roteiro curto demais');
@@ -70,19 +70,28 @@ export async function narrarVideo(videoId: string, sintetizar: Sintetizador = si
 
   await assertBudget(videoId);
   const trechos = dividirTexto(texto);
-  const audios: Buffer[] = [];
-  for (const t of trechos) {
-    audios.push(await sintetizar(vp[0].voice_id, t));
-    await recordCost(videoId, v[0].channel_id, 'tts_char', t.length);
+  const gastar = (chars: number) => recordCost(videoId, v[0].channel_id, 'tts_char', chars);
+  let mp3: Buffer;
+  let via = vp[0].provider;
+  if (sintetizar) {
+    const audios: Buffer[] = [];
+    for (const t of trechos) {
+      audios.push(await sintetizar(vp[0].voice_id, t));
+      await gastar(t.length);
+    }
+    mp3 = Buffer.concat(audios);
+  } else {
+    const r = await narrarComTroca(trechos, vp[0].voice_id, vp[0].provider, gastar);
+    mp3 = r.audio;
+    via = r.via;
   }
-  const mp3 = Buffer.concat(audios);
 
   await put(key, mp3, 'audio/mpeg');
   await trackObject(key, videoId, 'intermediate', mp3.length, createHash('sha256').update(mp3).digest('hex'));
   // o mesmo roteiro com voz nova gera outro arquivo; a narração antiga deixa de valer para o render
   await pool.query(`DELETE FROM assets WHERE video_id = $1 AND role = 'audio' AND storage_key LIKE 'narracao/%'`, [videoId]);
   const asset = await addAsset({ videoId, role: 'audio', storageKey: key, bytes: mp3 });
-  await attachLicense(asset.id, { license: 'own', sourceUrl: `tts:${vp[0].provider}`, verifiedBy: 'narracao' });
+  await attachLicense(asset.id, { license: 'own', sourceUrl: `tts:${via}`.slice(0, 200), verifiedBy: 'narracao' });
   const pf = await preflightAssetPorId(asset.id).catch(() => ({ ok: false }));
-  return { assetId: asset.id, key, chars: texto.length, trechos: trechos.length, reaproveitada: false, preflight: pf.ok };
+  return { assetId: asset.id, key, chars: texto.length, trechos: trechos.length, reaproveitada: false, preflight: pf.ok, via };
 }

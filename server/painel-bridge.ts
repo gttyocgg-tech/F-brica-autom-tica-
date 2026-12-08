@@ -86,7 +86,7 @@ export async function handlePainel(req: IncomingMessage, res: ServerResponse, pa
       // refazer a foto de perfil e o banner
       const id = decodeURIComponent(mid[1]);
       if (!/^[0-9a-f-]{36}$/i.test(id)) return erro(res, 404, 'NOT_FOUND', 'canal inexistente');
-      if (!process.env.GEMINI_API_KEY) return erro(res, 503, 'UNAVAILABLE', 'falta a chave de imagens (GEMINI_API_KEY) no servidor');
+      if (!(await (await import('./factory/servicos.ts')).temImagem())) return erro(res, 503, 'UNAVAILABLE', 'nenhuma API de imagem: cadastre uma em "APIs de IA" (marcada como Imagens) ou ponha a GEMINI_API_KEY na Railway');
       const ident = await carregarIdentidade();
       const tipo: ('perfil' | 'banner')[] | undefined = b.tipo === 'perfil' ? ['perfil'] : b.tipo === 'banner' ? ['banner'] : undefined;
       void ident.iniciarIdentidade(id, undefined, tipo);
@@ -103,15 +103,39 @@ export async function handlePainel(req: IncomingMessage, res: ServerResponse, pa
       if (mia[2] === 'subir') { await x.subirApi(mia[1]); return enviar(res, 200, { ok: true }); }
       const api = await x.apiPorId(mia[1]);
       if (!api) return erro(res, 404, 'NOT_FOUND', 'API não encontrada (ou a chave precisa ser cadastrada de novo)');
-      const { perguntar } = await carregarLlm();
+      const sv = await import('./factory/servicos.ts');
       const resultados: { modelo: string; ok: boolean; detalhe: string }[] = [];
-      for (const modelo of (api.modelos.length ? api.modelos : ['']).slice(0, 10)) {
+      const provar = async (rotulo: string, fn: () => Promise<string>) => {
         try {
-          const t = await perguntar(api, modelo, 'Responda em uma frase curta.', [{ role: 'user', text: 'Diga "funcionando".' }]);
-          resultados.push({ modelo, ok: Boolean(t), detalhe: t ? t.slice(0, 120) : 'resposta vazia' });
+          const d = await fn();
+          resultados.push({ modelo: rotulo, ok: true, detalhe: d });
         } catch (e) {
-          resultados.push({ modelo, ok: false, detalhe: (e as Error).message.slice(0, 300) });
+          resultados.push({ modelo: rotulo, ok: false, detalhe: (e as Error).message.slice(0, 300) });
         }
+      };
+      if (api.servicos.includes('texto') && api.formato !== 'elevenlabs') {
+        const { perguntar } = await carregarLlm();
+        const ia = { id: api.id, nome: api.nome, formato: api.formato, url: api.url, chave: api.chave, modelos: api.modelos };
+        for (const m of (api.modelos.length ? api.modelos : ['']).slice(0, 10)) {
+          await provar(`texto · ${m || 'modelo padrão'}`, async () => {
+            const t = await perguntar(ia, m, 'Responda em uma frase curta.', [{ role: 'user', text: 'Diga "funcionando".' }]);
+            if (!t) throw new Error('resposta vazia');
+            return t.slice(0, 120);
+          });
+        }
+      }
+      if (api.servicos.includes('voz') && (api.formato === 'elevenlabs' || api.formato === 'openai')) {
+        const f = { id: api.id, nome: api.nome, tipo: api.formato, url: api.url, chave: api.chave, modelos: api.modelosVoz, voz: api.voz };
+        const vozCanal = (await (await import('./factory/db.ts')).pool.query<{ voice_id: string }>(
+          `SELECT voice_id FROM voice_profiles ORDER BY created_at DESC LIMIT 1`).catch(() => ({ rows: [] as { voice_id: string }[] }))).rows[0]?.voice_id ?? '';
+        for (const m of (api.modelosVoz.length ? api.modelosVoz : ['']).slice(0, 5)) {
+          await provar(`narração · ${m || 'modelo padrão'}`, async () => `áudio de ${Math.round((await sv.falar(f, m, vozCanal, 'Teste de narração.')).length / 1024)} KB`);
+        }
+      }
+      if (api.servicos.includes('imagem') && (api.formato === 'gemini' || api.formato === 'openai')) {
+        const f = { id: api.id, nome: api.nome, formato: api.formato, url: api.url, chave: api.chave, modelos: api.modelosImagem };
+        const m = api.modelosImagem[0] || (api.formato === 'gemini' ? 'gemini-2.5-flash-image' : 'gpt-image-1');
+        await provar(`imagem · ${m}`, async () => `imagem de ${Math.round((await sv.gerarImagemCom(f, m, 'um farol numa costa rochosa ao entardecer, ilustração', '1:1')).bytes.length / 1024)} KB`);
       }
       return enviar(res, 200, { resultados });
     }

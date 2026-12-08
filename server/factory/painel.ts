@@ -13,6 +13,7 @@ import { auditar } from './gates.ts';
 import { runOriginality } from './originality.ts';
 import { metadadosRota } from './routes-agentes.ts';
 import { provedor } from './llm.ts';
+import { temImagem } from './servicos.ts';
 import { iniciarIdentidade } from './identidade.ts';
 import type { Auth, Reply } from './http-kit.ts';
 
@@ -88,7 +89,7 @@ export async function criarCanal(b: Record<string, unknown>, equipe: Equipe = eq
   if (vozId) await setVoice(id, { provider: 'elevenlabs', voiceId: vozId, rate: 1, pitch: 0, breathMs: 220 });
   // canal novo + chave de IA ligada: o Pauteiro já começa a buscar ideias (sem chave, o chat avisa quando você pedir)
   // o Designer abre o trabalho (foto de perfil e banner); o Pauteiro vem junto. Cada um precisa da sua chave.
-  const designer = !nova ? 'ja_existia' : !doZero ? 'nao_se_aplica' : process.env.GEMINI_API_KEY ? 'iniciado' : 'sem_chave';
+  const designer = !nova ? 'ja_existia' : !doZero ? 'nao_se_aplica' : (await temImagem()) ? 'iniciado' : 'sem_chave';
   if (designer === 'iniciado') equipe.designer(id);
   const pauteiro = !nova ? 'ja_existia' : (await provedor()) ? 'iniciado' : 'sem_ia';
   if (pauteiro === 'iniciado') equipe.pauteiro(id, nicho);

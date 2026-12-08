@@ -1,6 +1,7 @@
 // Qualquer IA: ordem, escolha forçada, vários modelos e troca automática quando uma falha.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ias, llm, LlmError, perguntar, provedor } from '../server/factory/llm.ts';
+import { limparPausas } from '../server/factory/servicos.ts';
 
 const ehDeIa = (k: string) => /_API_KEY$|^IA_|^CHAT_|_MODEL$|^OPENAI_BASE_URL$|^DATABASE_URL$/.test(k);
 const guardado = Object.fromEntries(Object.entries(process.env).filter(([k]) => ehDeIa(k)));
@@ -8,7 +9,7 @@ function env(o: Record<string, string>) {
   for (const k of Object.keys(process.env)) if (ehDeIa(k)) delete process.env[k];
   Object.assign(process.env, o);
 }
-beforeEach(() => env({}));
+beforeEach(() => { env({}); limparPausas(); });
 afterEach(() => {
   env(guardado as Record<string, string>);
   vi.unstubAllGlobals();

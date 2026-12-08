@@ -12,6 +12,8 @@
 // CHAT_MODEL troca o modelo da primeira; <NOME>_MODEL (ex.: OPENAI_MODEL, aceita vários separados
 // por vírgula) troca os de cada uma. OPENAI_BASE_URL aponta a OpenAI para outro endereço.
 // ============================================================
+import { anotarFalha, anotarSucesso, ordenarPorDisponivel } from './servicos.ts';
+
 export interface Msg { role: 'user' | 'model'; text: string }
 export type Llm = (system: string, mensagens: Msg[], opcoes?: { json?: boolean }) => Promise<string>;
 
@@ -71,15 +73,16 @@ async function iasDoPainel(): Promise<Ia[]> {
   if (!process.env.DATABASE_URL) return [];
   try {
     const { apisAtivas } = await import('./ia-apis.ts');
-    return (await apisAtivas()).map((a) => ({ ...a, doPainel: true }));
+    return (await apisAtivas('texto')).flatMap((a) => a.formato === 'elevenlabs' ? [] : [{
+      id: a.id, nome: a.nome, formato: a.formato, url: a.url, chave: a.chave, modelos: a.modelos, doPainel: true }]);
   } catch {
     return [];
   }
 }
 
-/** Todas as IAs disponíveis, na ordem em que serão tentadas. */
+/** Todas as IAs disponíveis, na ordem em que serão tentadas (as sem crédito há pouco vão para o fim). */
 export async function ias(): Promise<Ia[]> {
-  const todas = [...(await iasDoPainel()), ...iasDoAmbiente()];
+  const todas = ordenarPorDisponivel([...(await iasDoPainel()), ...iasDoAmbiente()]);
   const forcado = process.env.CHAT_PROVIDER?.toLowerCase();
   const i = forcado ? todas.findIndex((x) => x.id === forcado) : -1;
   if (i > 0) todas.unshift(...todas.splice(i, 1));
@@ -179,9 +182,14 @@ export const llm: Llm = async (system, mensagens, opcoes = {}) => {
       const quem = modelo ? `${d.nome} (${modelo})` : d.nome;
       try {
         const texto = await perguntar(d, modelo, system, msgs, Boolean(opcoes.json));
-        if (texto) return texto;
+        if (texto) {
+          anotarSucesso(d.id);
+          if (erros.length) console.warn(`[ia] continuou com ${quem} depois de: ${erros.join(' | ')}`);
+          return texto;
+        }
         erros.push(`${quem}: resposta vazia ou bloqueada`);
       } catch (e) {
+        anotarFalha(d.id, (e as Error).message);
         erros.push(`${quem}: ${(e as Error).message}`);
       }
     }

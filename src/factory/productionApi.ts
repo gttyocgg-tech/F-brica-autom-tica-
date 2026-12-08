@@ -120,10 +120,17 @@ export const cancelarVideo = (id: string) => call<{ apagado: boolean; titulo: st
 export const podeCancelar = (v: PVideo): boolean => !['enviando', 'enviado', 'publicado'].includes(v.estado);
 
 // ---------- APIs de IA (qualquer site que venda API) ----------
-export type IaFormato = 'openai' | 'anthropic' | 'gemini';
-export interface IaApi { id: string; nome: string; descricao: string; formato: IaFormato; url: string; chaveFim: string; modelos: string[]; ativa: boolean; chaveOk: boolean }
+export type IaFormato = 'openai' | 'anthropic' | 'gemini' | 'elevenlabs';
+export type IaServico = 'texto' | 'voz' | 'imagem';
+export interface IaApi {
+  id: string; nome: string; descricao: string; formato: IaFormato; url: string; chaveFim: string; servicos: IaServico[];
+  modelos: string[]; modelosVoz: string[]; voz: string; modelosImagem: string[]; ativa: boolean; chaveOk: boolean;
+}
 export interface IaDoAmbiente { id: string; nome: string; formato: IaFormato; modelos: string[] }
-export interface IaSalvar { id?: string; nome: string; descricao: string; formato: IaFormato; url: string; chave: string; modelos: string; ativa: boolean }
+export interface IaSalvar {
+  id?: string; nome: string; descricao: string; formato: IaFormato; url: string; chave: string; servicos: IaServico[];
+  modelos: string; modelosVoz: string; voz: string; modelosImagem: string; ativa: boolean;
+}
 export const listarIas = () => call<{ apis: IaApi[]; doAmbiente: IaDoAmbiente[] }>('GET', '/ias');
 export const salvarIa = (b: IaSalvar) => call<IaApi>('POST', '/ias', b);
 export const apagarIa = (id: string) => call<{ ok: true }>('POST', `/ias/${encodeURIComponent(id)}/apagar`);

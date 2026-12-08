@@ -107,11 +107,11 @@ describe.skipIf(!DB)('narrarVideo', () => {
     expect(r.trechos).toBeGreaterThan(3);
   });
 
-  it('recusa sem roteiro, sem voz, provedor desconhecido e roteiro curto', async () => {
+  it('recusa sem roteiro, sem voz, sem nenhuma API de narração e roteiro curto', async () => {
     const msg = async (p: Promise<unknown>) => (await p.catch((e: Error) => e)) as NarracaoError;
     expect((await msg(narrarVideo((await cenario({ roteiro: null })).video, falso().fn))).message).toMatch(/sem roteiro/);
     expect((await msg(narrarVideo((await cenario({ voz: false })).video, falso().fn))).message).toMatch(/perfil de voz/);
-    expect((await msg(narrarVideo((await cenario({ provider: 'outro' })).video, falso().fn))).message).toMatch(/sem suporte/);
+    expect((await msg(narrarVideo((await cenario({ provider: 'outro' })).video))).message).toMatch(/nenhuma API de narração/);
     expect((await msg(narrarVideo((await cenario({ roteiro: 'curto' })).video, falso().fn))).code).toBe('INVALID');
   });
 

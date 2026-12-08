@@ -1,15 +1,20 @@
-// Tela "APIs de IA": cadastre qualquer API (revendas com vários modelos, Claude, GPT, Gemini…) com
-// nome, descrição (o que é e quais modelos tem), formato, endereço, chave e modelos. Os agentes usam
-// todas, na ordem da lista, e trocam sozinhos quando uma falha. A chave nunca volta para a tela.
+// Tela "APIs de IA": cadastre qualquer API (revendas com vários modelos, Claude, GPT, Gemini,
+// ElevenLabs…) com nome, descrição (o que é e quais modelos tem), para que serve (texto, narração,
+// imagens), formato, endereço, chave e modelos. Os agentes usam todas, na ordem da lista, e trocam
+// sozinhos quando uma falha ou fica sem crédito. A chave nunca volta para a tela.
 import { useEffect, useState } from 'react';
-import { apagarIa, listarIas, PainelError, salvarIa, subirIa, testarIa, type IaApi, type IaDoAmbiente, type IaFormato, type IaSalvar } from './productionApi.ts';
+import { apagarIa, listarIas, PainelError, salvarIa, subirIa, testarIa, type IaApi, type IaDoAmbiente, type IaFormato, type IaSalvar, type IaServico } from './productionApi.ts';
 
 const FORMATO: Record<IaFormato, string> = {
   openai: 'OpenAI / compatível (a maioria das revendas)',
   anthropic: 'Claude (formato Anthropic)',
   gemini: 'Gemini (formato Google)',
+  elevenlabs: 'ElevenLabs / compatível (narração)',
 };
-const vazio: IaSalvar = { nome: '', descricao: '', formato: 'openai', url: '', chave: '', modelos: '', ativa: true };
+const SERVICO: Record<IaServico, string> = { texto: 'Texto (ideias, roteiro, auditoria)', voz: 'Narração', imagem: 'Imagens' };
+const CURTO: Record<IaServico, string> = { texto: 'texto', voz: 'narração', imagem: 'imagens' };
+const PODE: Record<IaFormato, IaServico[]> = { openai: ['texto', 'voz', 'imagem'], anthropic: ['texto'], gemini: ['texto', 'imagem'], elevenlabs: ['voz'] };
+const vazio: IaSalvar = { nome: '', descricao: '', formato: 'openai', url: '', chave: '', servicos: ['texto'], modelos: '', modelosVoz: '', voz: '', modelosImagem: '', ativa: true };
 const campo = 'mt-0.5 w-full rounded border border-ink-700 bg-ink-950 px-2 py-1 text-xs text-ink-100 placeholder:text-ink-500 focus:border-brand focus:outline-none';
 const msgErro = (e: unknown) => (e instanceof PainelError ? e.message : 'Não consegui falar com o servidor.');
 
@@ -59,7 +64,18 @@ export function IaApis({ onClose }: { onClose: () => void }) {
       setTeste((t) => ({ ...t, [id]: `❌ ${msgErro(e)}` }));
     }
   };
-  const set = (k: keyof IaSalvar, v: string | boolean) => setForm((f) => (f ? { ...f, [k]: v } : f));
+  const set = (k: keyof IaSalvar, v: string | boolean) => setForm((f) => {
+    if (!f) return f;
+    const novo = { ...f, [k]: v };
+    if (k === 'formato') {
+      const pode = PODE[v as IaFormato];
+      const ficam = f.servicos.filter((x) => pode.includes(x));
+      novo.servicos = ficam.length ? ficam : [pode[0]];
+    }
+    return novo;
+  });
+  const marcar = (sv: IaServico, ligado: boolean) => setForm((f) => (f ? { ...f, servicos: ligado ? [...new Set([...f.servicos, sv])] : f.servicos.filter((x) => x !== sv) } : f));
+  const serve = (sv: IaServico) => Boolean(form?.servicos.includes(sv));
 
   return (
     <div className="mt-2 rounded-md border border-ink-700 bg-ink-900 p-3 text-xs" role="region" aria-label="APIs de IA">
@@ -68,7 +84,7 @@ export function IaApis({ onClose }: { onClose: () => void }) {
         <button type="button" onClick={onClose} className="text-ink-400 hover:text-ink-100" aria-label="Fechar APIs de IA">✕</button>
       </div>
       <p className="mb-2 text-ink-400">
-        Cadastre qualquer API de IA, de qualquer site. Os agentes usam todas, de cima para baixo: se uma falhar ou ficar sem saldo, passam para a próxima sozinhos.
+        Cadastre qualquer API, de qualquer site, para texto, narração e imagens. Os agentes usam todas, de cima para baixo: se uma falhar ou ficar sem crédito, passam para a próxima sozinhos e o trabalho não para.
       </p>
       {erro && <p role="alert" className="mb-2 text-state-error">{erro}</p>}
 
@@ -81,13 +97,17 @@ export function IaApis({ onClose }: { onClose: () => void }) {
                 {i > 0 && <button type="button" className="underline hover:text-brand" onClick={() => void acao(() => subirIa(a.id))} aria-label={`Subir ${a.nome}`}>↑ subir</button>}
                 <button type="button" className="underline hover:text-brand" onClick={() => void testar(a.id)}>testar</button>
                 <button type="button" className="underline hover:text-brand"
-                  onClick={() => setForm({ id: a.id, nome: a.nome, descricao: a.descricao, formato: a.formato, url: a.url, chave: '', modelos: a.modelos.join('\n'), ativa: a.ativa })}>editar</button>
+                  onClick={() => setForm({ id: a.id, nome: a.nome, descricao: a.descricao, formato: a.formato, url: a.url, chave: '', servicos: a.servicos,
+                    modelos: a.modelos.join('\n'), modelosVoz: a.modelosVoz.join('\n'), voz: a.voz, modelosImagem: a.modelosImagem.join('\n'), ativa: a.ativa })}>editar</button>
                 <button type="button" className="text-state-error underline"
                   onClick={() => { if (window.confirm(`Apagar a API "${a.nome}"?`)) void acao(() => apagarIa(a.id)); }}>apagar</button>
               </span>
             </div>
             {a.descricao && <p className="mt-1 whitespace-pre-wrap text-ink-300">{a.descricao}</p>}
-            <p className="mt-1 text-ink-400">Modelos: {a.modelos.length ? a.modelos.join(', ') : 'o padrão da API'}</p>
+            <p className="mt-1 text-ink-300">Serve para: {a.servicos.map((x) => CURTO[x]).join(', ')}</p>
+            {a.servicos.includes('texto') && <p className="text-ink-400">Modelos de texto: {a.modelos.length ? a.modelos.join(', ') : 'o padrão da API'}</p>}
+            {a.servicos.includes('voz') && <p className="text-ink-400">Narração: {a.modelosVoz.length ? a.modelosVoz.join(', ') : 'modelo padrão'} · voz {a.voz || 'a do canal'}</p>}
+            {a.servicos.includes('imagem') && <p className="text-ink-400">Modelos de imagem: {a.modelosImagem.length ? a.modelosImagem.join(', ') : 'o padrão'}</p>}
             <p className="text-ink-500">{FORMATO[a.formato]} · {a.url} · chave …{a.chaveFim}</p>
             {!a.chaveOk && <p className="text-state-error">A senha do servidor mudou: edite e cole a chave de novo.</p>}
             {teste[a.id] && <pre className="mt-1 whitespace-pre-wrap font-mono text-[10px] text-ink-300">{teste[a.id]}</pre>}
@@ -97,7 +117,7 @@ export function IaApis({ onClose }: { onClose: () => void }) {
       {apis.length === 0 && !form && <p className="text-amber-400">Nenhuma API cadastrada aqui ainda.</p>}
 
       {amb.length > 0 && (
-        <p className="mt-2 text-ink-400">Também ligadas pelas variáveis da Railway (usadas depois destas): {amb.map((x) => x.nome).join(', ')}.</p>
+        <p className="mt-2 text-ink-400">Texto também pelas variáveis da Railway (usadas depois destas): {amb.map((x) => x.nome).join(', ')}.</p>
       )}
 
       {form ? (
@@ -120,9 +140,40 @@ export function IaApis({ onClose }: { onClose: () => void }) {
           <label className="block text-ink-300">Chave da API {form.id && <span className="text-ink-500">(deixe vazio para manter a atual)</span>}
             <input className={campo} type="password" autoComplete="off" value={form.chave} onChange={(e) => set('chave', e.target.value)} placeholder="cole a chave aqui" />
           </label>
-          <label className="block text-ink-300">Modelos que os agentes vão usar (um por linha, o primeiro é o preferido)
-            <textarea className={campo} rows={3} value={form.modelos} onChange={(e) => set('modelos', e.target.value)} placeholder={'ex.:\nclaude-sonnet-4-5\ngpt-4.1\ngemini-2.5-pro'} />
-          </label>
+          <fieldset className="text-ink-300">
+            <legend>Serve para (marque tudo o que a API faz)</legend>
+            {(Object.keys(SERVICO) as IaServico[]).map((sv) => {
+              const pode = PODE[form.formato].includes(sv);
+              return (
+                <label key={sv} className={`mt-1 flex items-center gap-2 ${pode ? '' : 'opacity-40'}`}>
+                  <input type="checkbox" disabled={!pode} checked={serve(sv)} onChange={(e) => marcar(sv, e.target.checked)} />
+                  {SERVICO[sv]}{!pode && ' (não nesse formato)'}
+                </label>
+              );
+            })}
+          </fieldset>
+          {serve('texto') && (
+            <label className="block text-ink-300">Modelos de texto (um por linha, o primeiro é o preferido)
+              <textarea className={campo} rows={3} value={form.modelos} onChange={(e) => set('modelos', e.target.value)} placeholder={'ex.:\nclaude-sonnet-4-5\ngpt-4.1\ngemini-2.5-pro'} />
+            </label>
+          )}
+          {serve('voz') && (
+            <>
+              <label className="block text-ink-300">Modelos de narração (um por linha)
+                <textarea className={campo} rows={2} value={form.modelosVoz} onChange={(e) => set('modelosVoz', e.target.value)}
+                  placeholder={form.formato === 'elevenlabs' ? 'ex.:\neleven_multilingual_v2\neleven_v3' : 'ex.:\ntts-1-hd\ngpt-4o-mini-tts'} />
+              </label>
+              <label className="block text-ink-300">ID ou nome da voz nesta API {form.formato === 'elevenlabs' && <span className="text-ink-500">(vazio = a mesma voz do canal)</span>}
+                <input className={campo} value={form.voz} onChange={(e) => set('voz', e.target.value)} placeholder={form.formato === 'elevenlabs' ? 'ex.: o ID da voz na ElevenLabs' : 'ex.: onyx'} />
+              </label>
+            </>
+          )}
+          {serve('imagem') && (
+            <label className="block text-ink-300">Modelos de imagem (um por linha)
+              <textarea className={campo} rows={2} value={form.modelosImagem} onChange={(e) => set('modelosImagem', e.target.value)}
+                placeholder={form.formato === 'gemini' ? 'ex.:\ngemini-2.5-flash-image' : 'ex.:\ngpt-image-1\nflux-pro'} />
+            </label>
+          )}
           <label className="flex items-center gap-2 text-ink-300">
             <input type="checkbox" checked={form.ativa} onChange={(e) => set('ativa', e.target.checked)} /> Ligada (os agentes podem usar)
           </label>

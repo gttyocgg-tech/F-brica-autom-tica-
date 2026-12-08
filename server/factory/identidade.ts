@@ -11,7 +11,7 @@ import { put, presignGet } from './s3.ts';
 import { trackObject } from './lifecycle.ts';
 import { recordCost } from './cost.ts';
 import { killSwitchOn } from './settings.ts';
-import { gerarComGemini, type GeradorImagem } from './imagens.ts';
+import { gerarComTroca, type GeradorImagem } from './imagens.ts';
 import { trabalhando } from '../presenca.ts';
 
 export type Tipo = 'perfil' | 'banner';
@@ -43,7 +43,7 @@ async function estiloDoCanal(): Promise<string> {
 }
 
 /** Gera (e guarda) as imagens pedidas. Cada uma que falha derruba o conjunto com o motivo. */
-export async function criarIdentidade(canalId: string, gerar: GeradorImagem = gerarComGemini, tipos: Tipo[] = TIPOS): Promise<Tipo[]> {
+export async function criarIdentidade(canalId: string, gerar: GeradorImagem = gerarComTroca, tipos: Tipo[] = TIPOS): Promise<Tipo[]> {
   if (await killSwitchOn()) throw new IdentidadeError('UNAVAILABLE', 'kill switch ligado');
   const { rows } = await pool.query<{ name: string; niche: string | null }>(`SELECT name, niche FROM channels WHERE id = $1 AND active`, [canalId]);
   if (!rows[0]) throw new IdentidadeError('NOT_FOUND', 'canal inexistente');

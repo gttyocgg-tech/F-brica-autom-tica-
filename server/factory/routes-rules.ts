@@ -89,6 +89,7 @@ export async function narrar(video: string, auth?: Auth) {
     } catch (e) {
       if (e instanceof NarracaoError) throw new RuleError(e.code === 'UNAVAILABLE' ? 'UNAVAILABLE' : e.code, e.message);
       if (/^tts \d+/.test((e as Error).message)) throw new RuleError('UNAVAILABLE', 'o provedor de voz recusou ou falhou; tente de novo');
+      if (/APIs? de narração/.test((e as Error).message)) throw new RuleError('UNAVAILABLE', (e as Error).message.slice(0, 600));
       if ((e as Error).name === 'BudgetExceeded') throw new RuleError('QUOTA', (e as Error).message);
       throw e;
     }
@@ -105,6 +106,7 @@ export async function ilustrar(video: string, auth?: Auth) {
       return ok(await ilustrarVideo(video), { status: 201 });
     } catch (e) {
       if (e instanceof ImagensError) throw new RuleError(e.code, e.message);
+      if (/APIs de imagem falharam/.test((e as Error).message)) throw new RuleError('UNAVAILABLE', (e as Error).message.slice(0, 600));
       if (/^img /.test((e as Error).message)) throw new RuleError('UNAVAILABLE', 'o gerador de imagens recusou ou falhou; tente de novo (o que já foi gerado fica guardado)');
       if ((e as Error).name === 'BudgetExceeded') throw new RuleError('QUOTA', (e as Error).message);
       throw e;

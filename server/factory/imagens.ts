@@ -1,5 +1,5 @@
 // ============================================================
-// server/factory/imagens.ts — roteiro -> cenas -> imagens geradas (Gemini) -> assets do vídeo
+// server/factory/imagens.ts — roteiro -> cenas -> imagens geradas (qualquer API de imagem) -> assets do vídeo
 //
 // - uma cena por trecho do roteiro (no máximo MAX_CENAS), na ordem do vídeo
 // - imagem guardada pelo hash do pedido (modelo + prompt): repetir não gasta de novo
@@ -21,8 +21,8 @@ export const MAX_CENAS = 40;
 const CHARS_POR_CENA = 600; // ~40 s de narração
 const ESTILO_PADRAO = 'ilustração cinematográfica escura, estilo documentário, alto contraste, sem texto';
 
-export interface ImagemGerada { bytes: Buffer; mime: string }
-export type Aspecto = '16:9' | '1:1';
+import { gerarImagemCom, gerarImagemComTroca, lerRespostaGemini, type Aspecto, type ImagemGerada } from './servicos.ts';
+export { lerRespostaGemini, type Aspecto, type ImagemGerada };
 export type GeradorImagem = (prompt: string, aspecto?: Aspecto) => Promise<ImagemGerada>;
 
 export class ImagensError extends Error {
@@ -31,36 +31,22 @@ export class ImagensError extends Error {
 
 export const modelo = () => process.env.IMAGE_MODEL || 'gemini-2.5-flash-image';
 
-/** Gerador padrão: API do Gemini (chave em GEMINI_API_KEY). */
+/** Só a GEMINI_API_KEY da Railway (sem troca). */
 export const gerarComGemini: GeradorImagem = async (prompt, aspecto = '16:9') => {
   const chave = process.env.GEMINI_API_KEY;
   if (!chave) throw new ImagensError('UNAVAILABLE', 'GEMINI_API_KEY ausente');
-  const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${modelo()}:generateContent`, {
-    method: 'POST',
-    headers: { 'x-goog-api-key': chave, 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      contents: [{ parts: [{ text: prompt }] }],
-      generationConfig: { responseModalities: ['IMAGE'], imageConfig: { aspectRatio: aspecto } },
-    }),
-    signal: AbortSignal.timeout(120_000),
-  });
-  if (!r.ok) throw new Error(`img ${r.status}: ${(await r.text()).slice(0, 300)}`);
-  return lerRespostaGemini((await r.json()) as RespostaGemini);
+  return gerarImagemCom({ id: 'gemini', nome: 'Gemini', formato: 'gemini', url: '', chave, modelos: [modelo()] }, modelo(), prompt, aspecto);
 };
 
-interface RespostaGemini {
-  candidates?: { finishReason?: string; content?: { parts?: { inlineData?: { mimeType?: string; data?: string }; inline_data?: { mime_type?: string; data?: string } }[] } }[];
-  promptFeedback?: { blockReason?: string };
-}
-
-export function lerRespostaGemini(j: RespostaGemini): ImagemGerada {
-  for (const p of j.candidates?.[0]?.content?.parts ?? []) {
-    const d = p.inlineData ?? (p.inline_data ? { mimeType: p.inline_data.mime_type, data: p.inline_data.data } : undefined);
-    if (d?.data) return { bytes: Buffer.from(d.data, 'base64'), mime: d.mimeType || 'image/png' };
+/** Gerador padrão: todas as APIs de imagem, de cima para baixo (painel, depois GEMINI_API_KEY). */
+export const gerarComTroca: GeradorImagem = async (prompt, aspecto = '16:9') => {
+  try {
+    return await gerarImagemComTroca(prompt, aspecto);
+  } catch (e) {
+    if ((e as { semFonte?: boolean }).semFonte) throw new ImagensError('UNAVAILABLE', (e as Error).message);
+    throw e;
   }
-  const motivo = j.promptFeedback?.blockReason ?? j.candidates?.[0]?.finishReason ?? 'sem imagem na resposta';
-  throw new Error(`img bloqueada: ${motivo}`);
-}
+};
 
 export function cenasDoRoteiro(texto: string): string[] {
   const max = Math.max(CHARS_POR_CENA, Math.ceil(texto.length / MAX_CENAS));
@@ -74,7 +60,7 @@ const EXT: Record<string, string> = { 'image/png': 'png', 'image/jpeg': 'jpg', '
 
 export interface Ilustrado { cenas: number; geradas: number; reaproveitadas: number; assetIds: string[]; preflightOk: number }
 
-export async function ilustrarVideo(videoId: string, gerar: GeradorImagem = gerarComGemini): Promise<Ilustrado> {
+export async function ilustrarVideo(videoId: string, gerar: GeradorImagem = gerarComTroca): Promise<Ilustrado> {
   if (await killSwitchOn()) throw new ImagensError('UNAVAILABLE', 'kill switch ligado');
   const { rows: v } = await pool.query<{ channel_id: string }>(`SELECT channel_id FROM videos WHERE id = $1`, [videoId]);
   if (!v[0]) throw new ImagensError('NOT_FOUND', 'video inexistente');

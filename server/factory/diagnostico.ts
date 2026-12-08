@@ -8,6 +8,7 @@ import { readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { pool } from './db.ts';
 import { ias, SEM_IA } from './llm.ts';
+import { fontesDeImagem, fontesDeVoz } from './servicos.ts';
 
 export interface Item { id: string; nome: string; ok: boolean; detalhe: string }
 export interface CanalDiag {
@@ -93,10 +94,16 @@ export async function diagnostico(): Promise<{ itens: Item[]; canais: CanalDiag[
     detalhe: lista.length
       ? `${lista.length} ligada(s), nesta ordem: ${lista.map((x) => x.nome).join(' → ')}${lista.length > 1 ? ' (se uma falhar, usa a próxima)' : ''}`
       : SEM_IA });
-  itens.push({ id: 'imagens', nome: 'Chave de imagens (Designer)', ok: tem('GEMINI_API_KEY'),
-    detalhe: tem('GEMINI_API_KEY') ? 'ligada' : 'falta GEMINI_API_KEY: sem ela não há foto de perfil, banner nem imagens dos vídeos' });
-  itens.push({ id: 'voz', nome: 'Chave da ElevenLabs (Narrador)', ok: tem('CLONE_API_KEY'),
-    detalhe: tem('CLONE_API_KEY') ? 'ligada' : 'falta CLONE_API_KEY (a chave da API da ElevenLabs) nas variáveis do painel: sem ela a narração falha' });
+  const img = await fontesDeImagem();
+  itens.push({ id: 'imagens', nome: 'Imagens (Designer)', ok: img.length > 0,
+    detalhe: img.length
+      ? `${img.length} API(s), nesta ordem: ${img.map((x) => x.nome).join(' → ')}${img.length > 1 ? ' (se uma falhar, usa a próxima)' : ''}`
+      : 'nenhuma API de imagem: cadastre uma em "APIs de IA" marcada como Imagens, ou ponha a GEMINI_API_KEY na Railway' });
+  const voz = await fontesDeVoz();
+  itens.push({ id: 'voz', nome: 'Narração (Narrador)', ok: voz.length > 0,
+    detalhe: voz.length
+      ? `${voz.length} API(s), nesta ordem: ${voz.map((x) => x.nome).join(' → ')}${voz.length > 1 ? ' (se uma falhar, o vídeo é narrado de novo na próxima)' : ''}`
+      : 'nenhuma API de narração: ponha a CLONE_API_KEY (ElevenLabs) na Railway ou cadastre uma API marcada como Narração no painel' });
   itens.push({ id: 'armazem', nome: 'Armazém de arquivos (imagens, áudios, vídeos)', ok: tem('R2_ENDPOINT', 'R2_BUCKET', 'R2_ACCESS_KEY', 'R2_SECRET_KEY'),
     detalhe: tem('R2_ENDPOINT', 'R2_BUCKET', 'R2_ACCESS_KEY', 'R2_SECRET_KEY') ? 'configurado' : 'faltam R2_ENDPOINT, R2_BUCKET, R2_ACCESS_KEY e R2_SECRET_KEY (um bucket da Railway ou da Cloudflare R2): sem ele nada é salvo' });
   itens.push(await pausa());

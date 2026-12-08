@@ -10,6 +10,7 @@ import { trabalhando } from '../presenca.ts';
 import { pool, tx } from './db.ts';
 import { llm as llmPadrao, lerJson, LlmError, type Llm, type Msg } from './llm.ts';
 import { templatePadrao } from './painel.ts';
+import { DIRETRIZES_YOUTUBE } from './fatos.ts';
 
 export const AGENTES = ['modelagem', 'designer', 'pauteiro', 'roteirista', 'narrador', 'editor', 'auditor', 'publicador', 'mordomo'] as const;
 export type Agente = (typeof AGENTES)[number];
@@ -148,6 +149,7 @@ async function gerarIdeias(canalId: string, canalNome: string, pedido: string, l
     (dna ? `DNA DO CANAL (feito pela Modelagem):\n${briefing(dna.dna, 'pauteiro')}\n\n` : 'Ainda não há DNA do canal: use o nicho e a pesquisa abaixo e avise no comentário que as ideias melhoram quando a Modelagem terminar.\n\n') +
     (achados ? `PESQUISA DE AGORA NO YOUTUBE:\n${achados}\n\n` : '') +
     `Ideias que já foram propostas (não repita nem faça parecidas):\n${evitar}\n\n` +
+    `Diretrizes do YouTube (ideia que precisa quebrar alguma é proibida; o título tem de ser honesto, o vídeo entrega o que promete):\n${DIRETRIZES_YOUTUBE}\n\n` +
     'Responda SOMENTE em JSON: {"comentario":"uma ou duas frases para o dono","ideias":[{"titulo":"","gancho":"","molde":"","baseada_em":"título do campeão","por_que":""}]}. Devolva 14 ideias.';
   const bruto = await llm(system, [...hist, { role: 'user', text: pedido }], { json: true });
   const j = lerJson(bruto) as { comentario?: unknown; ideias?: unknown };
@@ -165,7 +167,7 @@ async function gerarIdeias(canalId: string, canalNome: string, pedido: string, l
   if (candidatas.length && dna) {
     try {
       const critica = lerJson(await llm(
-        'Você é o editor-chefe de um canal viral. Dê nota de 0 a 10 para cada ideia: 10 = segue a fórmula dos campeões, tem situação nova e curiosa, título que dá vontade de clicar, não é genérica nem cópia. Seja duro.',
+        'Você é o editor-chefe de um canal viral. Dê nota de 0 a 10 para cada ideia: 10 = segue a fórmula dos campeões, tem situação nova e curiosa, título que dá vontade de clicar, não é genérica nem cópia. Nota 0 para ideia que quebra as diretrizes do YouTube ou título que engana. Seja duro.\n\nDIRETRIZES DO YOUTUBE:\n' + DIRETRIZES_YOUTUBE,
         [{ role: 'user', text: `Campeões do canal de referência e fórmulas:\n${briefing(dna.dna, 'pauteiro')}\n\nIdeias:\n${candidatas.map((c, n) => `${n}. "${c.titulo}" — ${c.gancho}`).join('\n')}\n\nResponda SOMENTE em JSON: {"notas":[{"indice":0,"nota":0,"motivo":"curto"}]}` }], { json: true })) as { notas?: { indice?: number; nota?: number; motivo?: string }[] };
       notas = new Map((critica.notas ?? []).filter((n) => typeof n.indice === 'number' && typeof n.nota === 'number').map((n) => [n.indice!, { nota: n.nota!, motivo: String(n.motivo ?? '').slice(0, 200) }]));
     } catch { /* sem crítica: segue com todas */ }

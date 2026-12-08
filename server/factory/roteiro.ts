@@ -4,6 +4,7 @@
 // - tamanho certo: minutos do canal × palavras por minuto do DNA (medido no canal de referência)
 // - escreve parte por parte seguindo o plano (mesma linha do tempo, sem inverter fatos), cada parte fecha com gancho
 // - o Auditor dá nota por critério; abaixo da nota mínima devolve as partes com problema e o Roteirista corrige só elas
+// - fato do mundo real (data, número, nome real) só fica se uma fonte confirmar (fatos.ts); diretrizes do YouTube são porteira
 // - cada versão e cada revisão ficam no banco e nas Pastas (02-roteirista e 06-auditor)
 // ============================================================
 import { pool, tx } from './db.ts';
@@ -12,6 +13,7 @@ import { trabalhando } from '../presenca.ts';
 import { briefing, dnaAtual, type Dna } from './dna.ts';
 import { falar, recado } from './conversas.ts';
 import { salvarNoVideo } from './pastas.ts';
+import { checarFatos, DIRETRIZES_YOUTUBE, problemasDosFatos, relatorioDosFatos, VERIFICADORES, type ChecagemFatos, type Verificador } from './fatos.ts';
 
 export class RoteiroError extends Error {
   constructor(public status: number, public code: string, msg: string) { super(msg); }
@@ -43,7 +45,10 @@ const sistema = (c: Contexto) =>
   `Você é o ROTEIRISTA do canal "${c.canal}" numa fábrica de vídeos para YouTube. Escreve em português do Brasil, para ser NARRADO.\n` +
   'Regras de ouro: (1) siga o DNA do canal à risca (estrutura, pessoa, tom, ritmo); (2) cada informação tem de ser forte, concreta e visual — nada de enrolação; ' +
   '(3) linha do tempo sempre em ordem, sem inverter fatos, nomes ou números já ditos; (4) frases curtas que a voz consegue falar; (5) cada parte termina com um gancho que obriga a continuar; ' +
-  '(6) nada copiado do canal de referência; (7) sem títulos, marcações de cena, emojis ou comentários: só o texto falado.\n\n' +
+  '(6) nada copiado do canal de referência; (7) sem títulos, marcações de cena, emojis ou comentários: só o texto falado; ' +
+  '(8) fato do mundo real (data, ano, número, estatística, nome de pessoa/lugar/empresa real, ciência, história) só se você tiver CERTEZA: o Auditor confere cada um numa fonte e o que não for confirmado sai. Na dúvida, conte sem o dado exato; ' +
+  '(9) respeite as diretrizes do YouTube abaixo (vídeo que quebra regra é derrubado ou perde os anúncios).\n\n' +
+  `DIRETRIZES DO YOUTUBE:\n${DIRETRIZES_YOUTUBE}\n\n` +
   (c.dna ? `DNA DO CANAL:\n${briefing(c.dna, 'roteirista')}` : 'Ainda não há DNA do canal: siga o título e a ideia.');
 
 /** 1. plano: partes com minutos, palavras, o que acontece, virada e gancho. */
@@ -117,7 +122,7 @@ export interface Problema { parte: number; gravidade: 'grave' | 'medio' | 'leve'
 export interface Revisao { nota: number; aprovado: boolean; notas: Record<string, number>; problemas: Problema[]; resumo: string; versao: number; volta: number }
 
 /** Auditor: revisa a última versão do roteiro. Aprovado libera a produção; reprovado volta para o Roteirista. */
-export async function revisarRoteiro(videoId: string, llm: Llm = llmPadrao): Promise<Revisao> {
+export async function revisarRoteiro(videoId: string, llm: Llm = llmPadrao, verificadores: Verificador[] = VERIFICADORES): Promise<Revisao> {
   const c = await contexto(videoId);
   const { rows: s } = await pool.query<{ version: number; texto: string }>(`SELECT version, texto FROM scripts WHERE video_id = $1 ORDER BY version DESC LIMIT 1`, [videoId]);
   if (!s[0]) throw new RoteiroError(409, 'CONFLICT', 'o vídeo ainda não tem roteiro');
@@ -133,7 +138,9 @@ export async function revisarRoteiro(videoId: string, llm: Llm = llmPadrao): Pro
       `Você é o AUDITOR do canal "${c.canal}": o porteiro da qualidade. Nada sai sem passar por você. Seja exigente e justo, aponte o trecho exato e diga como corrigir. ` +
       'Critérios (nota de 0 a 10 cada): gancho (prende nos primeiros 15 s?), dna (segue estrutura, pessoa, tom e ritmo do DNA?), estrutura (partes, viradas e ganchos no lugar?), ' +
       'coerencia (linha do tempo em ordem, nada invertido ou contraditório, fatos iguais do começo ao fim?), forca (cada informação é forte, concreta, visual, sem enrolação?), ' +
-      'narracao (frases faláveis, sem marcação de cena?), originalidade (não copia o canal de referência?), diretrizes (respeita as diretrizes do YouTube?).\n\n' +
+      'narracao (frases faláveis, sem marcação de cena?), originalidade (não copia o canal de referência?), diretrizes (respeita TODAS as diretrizes do YouTube abaixo, inclusive as de anúncio?).\n' +
+      'Qualquer quebra de diretriz é problema GRAVE: aponte o trecho e diga como reescrever mantendo a tensão da história.\n\n' +
+      `DIRETRIZES DO YOUTUBE:\n${DIRETRIZES_YOUTUBE}\n\n` +
       (c.dna ? `DNA DO CANAL:\n${briefing(c.dna, 'auditor')}` : ''),
       [{ role: 'user', text:
         `Vídeo: "${c.titulo}". Alvo: ${c.alvo} palavras (${c.minutos} min a ${c.wpm}/min). Tem ${palavras} palavras.\n${plano ? `Plano: ${plano.logline} | linha do tempo: ${plano.linhaDoTempo} | fatos: ${plano.fatos.join(' | ')}\n` : ''}\n` +
@@ -145,6 +152,19 @@ export async function revisarRoteiro(videoId: string, llm: Llm = llmPadrao): Pro
       parte: Math.max(1, Math.min(partes.length, Number(p.parte) || 1)), gravidade: (['grave', 'medio', 'leve'].includes(String(p.gravidade)) ? p.gravidade : 'medio') as Problema['gravidade'],
       trecho: String(p.trecho ?? '').slice(0, 400), problema: String(p.problema ?? '').slice(0, 500), correcao: String(p.correcao ?? '').slice(0, 500),
     })).filter((p) => p.problema).slice(0, 25);
+    // diretriz com nota baixa nunca passa, mesmo que a IA tenha esquecido de apontar como grave
+    if (notas.diretrizes !== undefined && notas.diretrizes < 9 && !problemas.some((p) => p.gravidade === 'grave' && /diretriz|youtube|violên|gráfic|perigos|ódio|palavr/i.test(p.problema))) {
+      problemas.push({ parte: 1, gravidade: 'grave', trecho: '', problema: `diretrizes do YouTube com nota ${notas.diretrizes}`, correcao: 'reescrever os trechos arriscados (violência gráfica, instrução perigosa, palavrão no começo, título que não entrega)' });
+    }
+    // checagem dos fatos do mundo real numa fonte (Google, Perplexity ou Wikipédia)
+    let checagem: ChecagemFatos | null = null;
+    try {
+      checagem = await checarFatos(partes, llm, verificadores);
+      problemas.push(...problemasDosFatos(checagem));
+      if (checagem.fatos.length) notas.fatos = Math.round((checagem.fatos.filter((f) => f.status === 'confirmado').length / checagem.fatos.length) * 100) / 10;
+    } catch (e) {
+      problemas.push({ parte: 1, gravidade: 'grave', trecho: '', problema: `não consegui checar os fatos (${e instanceof Error ? e.message : 'erro'})`, correcao: 'revisar de novo' });
+    }
     // conferência que não depende da IA: tamanho
     const desvio = (palavras - c.alvo) / c.alvo;
     if (Math.abs(desvio) > 0.15) {
@@ -161,6 +181,7 @@ export async function revisarRoteiro(videoId: string, llm: Llm = llmPadrao): Pro
     await salvarNoVideo(videoId, 'auditor', `revisao-roteiro-v${s[0].version}.md`,
       `# Revisão do roteiro — versão ${s[0].version} (volta ${volta})\n\nNota: ${nota} (mínimo ${notaMinima()}) — ${aprovado ? 'APROVADO' : 'DEVOLVIDO'}\n\n${Object.entries(notas).map(([k, v]) => `- ${k}: ${v}`).join('\n')}\n\n${resumo}\n\n${problemas.map((p) => `- [${p.gravidade}] parte ${p.parte}: ${p.problema}${p.trecho ? ` ("${p.trecho}")` : ''} → ${p.correcao}`).join('\n')}\n`,
       aprovado ? 'aprovado' : 'devolvido');
+    if (checagem) await salvarNoVideo(videoId, 'auditor', `fatos-e-fontes-v${s[0].version}.md`, `# Checagem de fatos — versão ${s[0].version}\n\n${relatorioDosFatos(checagem)}`);
     if (aprovado) {
       await salvarNoVideo(videoId, 'roteirista', 'roteiro-aprovado.md', s[0].texto, 'aprovado', `aprovado com nota ${nota}`);
       await recado(c.canalId, 'auditor', 'roteirista', `Roteiro de "${c.titulo}" APROVADO com nota ${nota}. ${resumo}`, { videoId });

@@ -253,3 +253,9 @@ Pontos de atenção: a política de `slots.ts` (3 horários fixos, máx. 2/dia, 
 - Capítulos: calculados depois do render com a duração real (ffprobe). Vídeo com menos de 30 s é recusado (`RENDER_MIN_SEC`).
 - Casos de ouro (`/casos`), avaliação (`/agentes/:a/avaliar`, nota mínima 0,8), lista de agentes e regras aprendidas (`/canais/:c/regras`, `/regras/:id`).
 - Painel: botão "Gerar título e descrição" na revisão.
+
+## Agentes do servidor no escritório 3D
+
+- `server/presenca.ts`: quando um agente do servidor trabalha (chat, roteiro, narração, imagens, auditoria, metadados, pauta), o servidor manda ao escritório o mesmo tipo de evento dos hooks. O personagem aparece (Pauteiro, Roteirista, Narrador, Designer, Auditor, Publicador, Mordomo), fica "trabalhando" com o cronômetro e termina junto com o trabalho.
+- Um personagem por canal e por função. Se o motor falhar, o trabalho real não é afetado. Processos sem painel (workers) ignoram.
+- O render roda em outro processo e ainda não mostra o Editor trabalhando.

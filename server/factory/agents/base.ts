@@ -1,3 +1,4 @@
+import { trabalhando, PAPEL_DO_AGENTE } from '../../presenca.ts';
 import { pool } from '../db.ts';
 import { validar, type Campo, type Problema } from './schema.ts';
 import { comporPrompt } from './prompt.ts';
@@ -39,6 +40,7 @@ export async function executar<T>(
     ? await prepararContexto(ag.ferramentas, { ...entrada, videoId: ctx.videoId }, ctx.canal)
     : '';
 
+  const nomeDoCanal = ctx.canal ? ((await pool.query<{ name: string }>(`SELECT name FROM channels WHERE id = $1`, [ctx.canal])).rows[0]?.name ?? 'canal') : 'fábrica';
   let problemas: Problema[] = [];
   let bruto = '';
   let saida: T | null = null;
@@ -50,7 +52,8 @@ export async function executar<T>(
     if (rodada > 1) base._reparo = { problemas, resposta_anterior: bruto };
 
     const t0 = Date.now();
-    bruto = await (ctx.llm ?? llmPadrao)(sistema, [{ role: 'user', text: JSON.stringify(base) }], { json: true });
+    const chamar = () => (ctx.llm ?? llmPadrao)(sistema, [{ role: 'user', text: JSON.stringify(base) }], { json: true });
+    bruto = await trabalhando(PAPEL_DO_AGENTE[chave] ?? 'mordomo', nomeDoCanal, `Rodada ${rodada}`, chamar);
 
     let obj: unknown;
     try { obj = lerJson(bruto); }

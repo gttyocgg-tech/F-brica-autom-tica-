@@ -15,6 +15,7 @@ import http, { type IncomingMessage, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { ligar as ligarPresenca } from './presenca.ts';
 import { OfficeEngine, type EngineOptions } from '../shared/engine.ts';
 import {
   DEFAULT_HOST,
@@ -169,6 +170,7 @@ export async function startServer(opts: StartServerOptions): Promise<RunningServ
   const logger = opts.logger ?? createLogger({ quiet: opts.quiet, verbose: opts.verbose });
   const token = opts.token;
   const engine = new OfficeEngine(opts.engineOptions);
+  ligarPresenca((e) => engine.ingest(e)); // agentes do servidor aparecem no escritório
   const staticHandler = createStaticHandler(opts.staticDir === undefined ? defaultStaticDir() : opts.staticDir);
   const rate = opts.rateLimit ?? RATE_LIMIT;
   const limiter = new FixedWindowLimiter(rate.limit, rate.windowMs);

@@ -5,6 +5,7 @@
 // - uma produção ativa por vídeo (índice único); produção "running" parada há mais de STALE_MIN vira falha e pode recomeçar
 // - o render é só enfileirado: quem acompanha é o job (GET /api/v1/jobs/:id)
 // ============================================================
+import { trabalhando } from '../presenca.ts';
 import { pool } from './db.ts';
 import { narrarVideo } from './narracao.ts';
 import { ilustrarVideo } from './imagens.ts';
@@ -83,11 +84,14 @@ export async function iniciarProducao(videoId: string, passos: Passos = padrao):
 async function executar(id: string, videoId: string, v: { channel_id: string; template_id: string; voice_profile_id: string }, passos: Passos): Promise<void> {
   let passo: Passo = 'narracao';
   try {
-    const n = await passos.narrar(videoId);
+    const { rows: cn } = await pool.query<{ canal: string; titulo: string }>(`SELECT c.name AS canal, v.title AS titulo FROM videos v JOIN channels c ON c.id = v.channel_id WHERE v.id = $1`, [videoId]);
+    const canal = cn[0]?.canal ?? 'canal';
+    const titulo = cn[0]?.titulo ?? 'vídeo';
+    const n = await trabalhando('narrador', canal, `Narrando: ${titulo}`, () => passos.narrar(videoId));
     passo = 'imagens';
     await marcar(id, { step: 'imagens' }, { narracao: n });
 
-    const im = await passos.ilustrar(videoId);
+    const im = await trabalhando('designer', canal, `Ilustrando: ${titulo}`, () => passos.ilustrar(videoId));
     passo = 'render';
     await marcar(id, { step: 'render' }, { imagens: im });
 

@@ -6,6 +6,7 @@
 // - link do YouTube em qualquer conversa vira uma ideia já aprovada (título pelo oEmbed, ou o que o usuário escrever)
 // - criar = vídeo em "pauta" (com a fonte), pronto para o Roteirista escrever o roteiro
 // ============================================================
+import { trabalhando } from '../presenca.ts';
 import { pool, tx } from './db.ts';
 import { llm as llmPadrao, lerJson, LlmError, type Llm, type Msg } from './llm.ts';
 import { templatePadrao } from './painel.ts';
@@ -158,12 +159,12 @@ export async function enviar(canalId: string, agente: Agente, texto: string, dep
 
   try {
     if (agente === 'pauteiro') {
-      const { comentario, ids } = await gerarIdeias(canalId, canal.nome, limpo, llm);
+      const { comentario, ids } = await trabalhando('pauteiro', canal.nome, 'Buscando ideias de vídeo', () => gerarIdeias(canalId, canal.nome, limpo, llm));
       const resp = await salvar(canalId, agente, 'agente', `${comentario}\n\nSão ${ids.length} ideias novas. Aprove as que gostar, descarte as outras, ou peça mais.`, { ideaIds: ids });
       return { minha, resposta: resp };
     }
     const hist = await historico(canalId, agente, 20);
-    const texto2 = await llm(sistemaBase(agente, canal.nome), hist);
+    const texto2 = await trabalhando(agente, canal.nome, 'Respondendo no chat', () => llm(sistemaBase(agente, canal.nome), hist));
     return { minha, resposta: await salvar(canalId, agente, 'agente', texto2.slice(0, 6000)) };
   } catch (e) {
     if (e instanceof LlmError) {
@@ -223,7 +224,7 @@ export async function escreverRoteiro(videoId: string, deps: Deps = {}) {
   const pedido = `Título do vídeo: ${v.title}\n${v.pitch ? `Ideia: ${v.pitch}\n` : ''}${v.source_url ? `Vídeo de referência (apenas inspiração, não copie): ${v.source_url}\n` : ''}Escreva o roteiro.`;
   let texto: string;
   try {
-    texto = (await llm(system, [{ role: 'user', text: pedido }])).trim();
+    texto = (await trabalhando('roteirista', v.canal, `Escrevendo: ${v.title}`, () => llm(system, [{ role: 'user', text: pedido }]))).trim();
   } catch (e) {
     if (e instanceof LlmError) throw new AgenteError(e.code === 'UNAVAILABLE' ? 503 : 502, e.code, e.message);
     throw e;

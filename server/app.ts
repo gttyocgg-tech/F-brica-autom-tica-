@@ -448,11 +448,22 @@ export async function startServer(opts: StartServerOptions): Promise<RunningServ
   }, opts.tickMs ?? 1000);
   ticker.unref();
 
+  // piloto automático da fábrica: só com banco ligado; os canais andam sozinhos (ideia -> roteiro -> produção -> auditoria)
+  let pararAutopiloto: (() => void) | null = null;
+  if (process.env.DATABASE_URL && opts.allowRemote) {
+    void import('./factory/autopiloto.ts')
+      .then((m) => {
+        if (!closing) pararAutopiloto = m.iniciarAutopiloto();
+      })
+      .catch((e: unknown) => logger.error(`piloto automático não ligou: ${(e as Error).message}`));
+  }
+
   let closing: Promise<void> | null = null;
   const close = (): Promise<void> => {
     if (closing) return closing;
     closing = new Promise<void>((resolve) => {
       clearInterval(ticker);
+      pararAutopiloto?.();
       hub.close();
       server.close(() => resolve());
       server.closeAllConnections();

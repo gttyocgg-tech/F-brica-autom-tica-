@@ -7,7 +7,7 @@
 import { readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { pool } from './db.ts';
-import { provedor } from './llm.ts';
+import { CHAVES_IA, nomeDoProvedor, provedores } from './llm.ts';
 
 export interface Item { id: string; nome: string; ok: boolean; detalhe: string }
 export interface CanalDiag {
@@ -88,9 +88,11 @@ export async function diagnostico(): Promise<{ itens: Item[]; canais: CanalDiag[
   if (!db) return { itens, canais: [] };
 
   itens.push(await migracoes());
-  const ia = provedor();
-  itens.push({ id: 'ia', nome: 'Chave de IA (Pauteiro, Roteirista, Auditor)', ok: Boolean(ia),
-    detalhe: ia ? `ligada (${ia === 'anthropic' ? 'Claude' : 'Gemini'})` : 'falta ANTHROPIC_API_KEY ou GEMINI_API_KEY nas variáveis do painel na Railway' });
+  const ias = provedores();
+  itens.push({ id: 'ia', nome: 'Chave de IA (Pauteiro, Roteirista, Auditor)', ok: ias.length > 0,
+    detalhe: ias.length
+      ? `ligada: ${ias.map(nomeDoProvedor).join(' → ')}${ias.length > 1 ? ' (se a primeira falhar, usa a próxima)' : ''}`
+      : `nenhuma chave de IA nas variáveis do painel na Railway. Coloque pelo menos uma: ${CHAVES_IA.join(', ')}` });
   itens.push({ id: 'imagens', nome: 'Chave de imagens (Designer)', ok: tem('GEMINI_API_KEY'),
     detalhe: tem('GEMINI_API_KEY') ? 'ligada' : 'falta GEMINI_API_KEY: sem ela não há foto de perfil, banner nem imagens dos vídeos' });
   itens.push({ id: 'voz', nome: 'Chave da ElevenLabs (Narrador)', ok: tem('CLONE_API_KEY'),

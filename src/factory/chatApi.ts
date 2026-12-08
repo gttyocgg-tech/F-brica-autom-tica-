@@ -4,7 +4,7 @@ import { PainelError } from './productionApi.ts';
 
 export interface CMsg { id: string; role: 'voce' | 'agente'; text: string; meta: { ideaIds?: string[]; aviso?: boolean }; criadaEm: string }
 export interface CIdeia { id: string; titulo: string; gancho: string; fonte: string | null; status: 'proposta' | 'aprovada' | 'criada'; videoId: string | null }
-export interface CConversa { mensagens: CMsg[]; ideias: CIdeia[]; ia: 'gemini' | 'anthropic' | null }
+export interface CConversa { mensagens: CMsg[]; ideias: CIdeia[]; ia: string | null }
 
 async function call<T>(method: string, path: string, body?: unknown): Promise<T> {
   let res: Response;

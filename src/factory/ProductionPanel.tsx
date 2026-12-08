@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { cx } from '../app/ui.tsx';
 import { getAdminToken } from './keysApi.ts';
-import { ESTADO_TEXTO, PainelError, agir, andamento, botoes, criarCanal, criarVideo, listar, type PAcao, type PLista, type PVideo } from './productionApi.ts';
+import { ESTADO_TEXTO, PainelError, agir, andamento, botoes, criarVideo, listar, type PAcao, type PLista, type PVideo } from './productionApi.ts';
 
 const inputCls = 'w-full rounded-md border border-ink-700 bg-ink-900 px-2.5 py-2 text-sm text-ink-100 placeholder:text-ink-500';
 const btnCls = 'rounded-md border border-brand/60 bg-brand/10 px-3 py-1.5 text-xs text-brand hover:bg-brand/20 disabled:opacity-50';
@@ -24,7 +24,6 @@ export function ProductionPanel({ mode, onClose }: { mode: 'live' | 'demo'; onCl
   const [erro, setErro] = useState('');
   const [msg, setMsg] = useState('');
   const [busy, setBusy] = useState<string | null>(null);
-  const [novoCanal, setNovoCanal] = useState({ nome: '', vozId: '' });
   const [novoVideo, setNovoVideo] = useState({ canalId: '', titulo: '', roteiro: '', fonte: '' });
   const demo = mode === 'demo';
   const ativo = useRef(false);
@@ -92,25 +91,13 @@ export function ProductionPanel({ mode, onClose }: { mode: 'live' | 'demo'; onCl
 
         {!demo && !semSenha && data && (
           <>
-            <details className="mb-3 rounded-md border border-ink-800 bg-ink-850/60 px-3 py-2" open={data.canais.length === 0}>
-              <summary className="cursor-pointer text-sm text-ink-100">Novo canal</summary>
-              <div className="mt-2 grid gap-2">
-                <input className={inputCls} placeholder="Nome do canal" value={novoCanal.nome} onChange={(e) => setNovoCanal({ ...novoCanal, nome: e.target.value })} />
-                <input className={inputCls} placeholder="ID da voz no ElevenLabs" value={novoCanal.vozId} onChange={(e) => setNovoCanal({ ...novoCanal, vozId: e.target.value })} />
-                <button type="button" className={cx(btnCls, 'justify-self-start')} disabled={busy === 'canal'}
-                  onClick={() => void tentar('canal', async () => {
-                    await criarCanal(novoCanal.nome, novoCanal.vozId);
-                    setNovoCanal({ nome: '', vozId: '' });
-                    return 'Canal salvo.';
-                  })}>
-                  Salvar canal
-                </button>
-              </div>
-            </details>
+            {data.canais.length === 0 && (
+              <p className="mb-3 text-sm text-ink-300">Crie o canal no menu da esquerda, em <b>+ Canal</b>. Depois converse com o Pauteiro no chat para ter ideias de vídeo.</p>
+            )}
 
             {data.canais.length > 0 && (
-              <details className="mb-3 rounded-md border border-ink-800 bg-ink-850/60 px-3 py-2" open={data.videos.length === 0}>
-                <summary className="cursor-pointer text-sm text-ink-100">Novo vídeo</summary>
+              <details className="mb-3 rounded-md border border-ink-800 bg-ink-850/60 px-3 py-2">
+                <summary className="cursor-pointer text-sm text-ink-100">Já tenho um roteiro pronto</summary>
                 <div className="mt-2 grid gap-2">
                   <select className={inputCls} value={novoVideo.canalId} onChange={(e) => setNovoVideo({ ...novoVideo, canalId: e.target.value })} aria-label="Canal">
                     {data.canais.map((c) => (
@@ -132,7 +119,7 @@ export function ProductionPanel({ mode, onClose }: { mode: 'live' | 'demo'; onCl
               </details>
             )}
 
-            {data.videos.length === 0 && <p className="text-sm text-ink-300">Ainda não há vídeos. Crie o primeiro acima.</p>}
+            {data.videos.length === 0 && <p className="text-sm text-ink-300">Ainda não há vídeos. Peça ideias ao Pauteiro no chat, ou use "Já tenho um roteiro pronto".</p>}
             {data.videos.map((v) => {
               const frase = andamento(v);
               return (

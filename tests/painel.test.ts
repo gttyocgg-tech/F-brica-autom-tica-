@@ -42,6 +42,16 @@ describe.skipIf(!DB)('/api/painel', () => {
     expect((await pool.query(`SELECT voice_id FROM voice_profiles WHERE channel_id = $1`, [json(a).id])).rows[0].voice_id).toBe('trocadavoz1');
   });
 
+  it('canal sem voz: cria no servidor e a voz vem depois pelo mesmo nome', async () => {
+    const nome = `Sem voz ${crypto.randomUUID().slice(0, 8)}`;
+    const a = await call('POST', '/api/painel/canais', { nome });
+    expect(a.status).toBe(201);
+    expect(json(a).vozOk).toBe(false);
+    expect((await pool.query(`SELECT 1 FROM voice_profiles WHERE channel_id = $1`, [json(a).id])).rowCount).toBe(0);
+    const b = await call('POST', '/api/painel/canais', { nome, vozId: 'vozdepois1' });
+    expect(json(b)).toMatchObject({ id: json(a).id, vozOk: true });
+  });
+
   it('cria vídeo com roteiro, template padrão e voz; lista; ações com regra de estado', async () => {
     const canal = json(await call('POST', '/api/painel/canais', { nome: `Canal ${crypto.randomUUID().slice(0, 8)}`, vozId: 'abcdefghij' })).id;
     expect((await call('POST', '/api/painel/videos', { canalId: canal, titulo: 'ab', roteiro: 'x' })).status).toBe(422);

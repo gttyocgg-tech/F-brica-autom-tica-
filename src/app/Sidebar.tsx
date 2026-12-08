@@ -5,6 +5,8 @@ import { useOfficeStore, type DataMode } from '../state/store.ts';
 import { activityText, formatAgo, formatClock, shortSession } from './format.ts';
 import { activityMatches, groupAgents } from './grouping.ts';
 import { ReadyTab } from '../factory/ReadyTab.tsx';
+import { getAdminToken } from '../factory/keysApi.ts';
+import { criarCanal, PainelError } from '../factory/productionApi.ts';
 import { NewChannelDialog } from '../factory/NewChannelDialog.tsx';
 import { removeChannel, useChannels } from '../factory/channelStore.ts';
 import { channelColor } from '../factory/roles.ts';
@@ -222,6 +224,22 @@ function AgentsTab({ mode, onPicked, onNewChannel }: { mode: DataMode; onPicked?
   );
 }
 
+/** Grava a voz do canal no servidor (e cria o canal lá, se ainda não existir). */
+async function definirVoz(nome: string) {
+  if (!getAdminToken()) {
+    window.alert('Entre como administrador em Configurações → Ferramentas primeiro.');
+    return;
+  }
+  const voz = window.prompt(`ID da voz no ElevenLabs para "${nome}":`);
+  if (voz === null) return;
+  try {
+    await criarCanal(nome, voz.trim());
+    window.alert(voz.trim() ? 'Voz salva.' : 'Canal ativado no servidor (ainda sem voz).');
+  } catch (e) {
+    window.alert(e instanceof PainelError ? e.message : 'Não consegui salvar a voz.');
+  }
+}
+
 function MyChannels({ onNewChannel }: { onNewChannel: () => void }) {
   const channels = useChannels();
   const fmt = { longo: 'vídeo longo', shorts: 'shorts', ambos: 'longo e shorts' } as const;
@@ -247,8 +265,16 @@ function MyChannels({ onNewChannel }: { onNewChannel: () => void }) {
                 <span className="block truncate font-mono text-[10px] text-ink-400">
                   {[c.niche, c.language, fmt[c.format]].filter(Boolean).join(' · ')}
                 </span>
-                <span className="block font-mono text-[10px] text-ink-400">0 entregues · casa deste canal vem com o servidor</span>
+                <span className="block font-mono text-[10px] text-ink-400">0 entregues</span>
               </span>
+              <button
+                type="button"
+                onClick={() => void definirVoz(c.name)}
+                className="shrink-0 rounded px-1.5 py-0.5 text-[11px] text-ink-400 hover:text-brand"
+                aria-label={`Voz de ${c.name}`}
+              >
+                voz
+              </button>
               <button
                 type="button"
                 onClick={() => {

@@ -1,6 +1,8 @@
 import { useState } from 'react';
 import { cx } from '../app/ui.tsx';
-import { addChannel, LANGUAGES, type ChannelFormat, type ChannelOrigin } from './channelStore.ts';
+import { addChannel, getChannels, LANGUAGES, type ChannelFormat, type ChannelOrigin } from './channelStore.ts';
+import { getAdminToken } from './keysApi.ts';
+import { criarCanal, PainelError } from './productionApi.ts';
 
 const field = 'w-full rounded-md border border-ink-700 bg-ink-850 px-2.5 py-2 text-sm text-ink-100 placeholder:text-ink-500 focus:border-brand focus:outline-none';
 const lab = 'mb-1 block font-mono text-[10px] tracking-wide text-ink-400 uppercase';
@@ -14,11 +16,25 @@ export function NewChannelDialog({ onClose }: { onClose: () => void }) {
   const [ref, setRef] = useState('');
   const [thumbs, setThumbs] = useState('');
   const [idea, setIdea] = useState('');
+  const [voz, setVoz] = useState('');
   const [error, setError] = useState('');
+  const [saving, setSaving] = useState(false);
 
-  const save = () => {
-    if (!origin) return;
+  const save = async () => {
+    if (!origin || saving) return;
     if (!name.trim()) return setError('Escreva o nome do canal.');
+    if (getChannels().some((c) => c.name.toLowerCase() === name.trim().toLowerCase())) return setError('Já existe um canal com esse nome.');
+    // com a senha de administrador, o canal também nasce no servidor (é ele que produz os vídeos)
+    if (getAdminToken()) {
+      setSaving(true);
+      try {
+        await criarCanal(name.trim(), voz.trim());
+      } catch (e) {
+        setSaving(false);
+        return setError(e instanceof PainelError ? e.message : 'Não consegui criar o canal no servidor.');
+      }
+      setSaving(false);
+    }
     const ch = addChannel({
       name,
       origin,
@@ -53,7 +69,7 @@ export function NewChannelDialog({ onClose }: { onClose: () => void }) {
             className="grid gap-3"
             onSubmit={(e) => {
               e.preventDefault();
-              save();
+              void save();
             }}
           >
             <p className="text-xs text-ink-300">{origin === 'novo' ? 'Criar um canal do zero' : 'Importar um canal que já existe'}</p>
@@ -64,6 +80,10 @@ export function NewChannelDialog({ onClose }: { onClose: () => void }) {
             <label>
               <span className={lab}>Nicho</span>
               <input className={field} value={niche} onChange={(e) => setNiche(e.target.value)} placeholder="Ex.: carros raros, guerra, finanças" />
+            </label>
+            <label>
+              <span className={lab}>ID da voz no ElevenLabs</span>
+              <input className={field} value={voz} onChange={(e) => setVoz(e.target.value)} placeholder="Pode deixar vazio e colocar depois" />
             </label>
             <div className="grid grid-cols-2 gap-2">
               <label>
@@ -107,8 +127,8 @@ export function NewChannelDialog({ onClose }: { onClose: () => void }) {
               <button type="button" onClick={() => setOrigin(null)} className="rounded-md border border-ink-700 px-3 py-2 text-sm text-ink-300 hover:text-ink-100">
                 Voltar
               </button>
-              <button type="submit" className="flex-1 rounded-md border border-brand/60 bg-brand/10 px-3 py-2 text-sm font-medium text-brand hover:bg-brand/20">
-                Criar canal
+              <button type="submit" disabled={saving} className="flex-1 rounded-md border border-brand/60 bg-brand/10 px-3 py-2 text-sm font-medium text-brand hover:bg-brand/20 disabled:opacity-50">
+                {saving ? 'Criando...' : 'Criar canal'}
               </button>
             </div>
           </form>

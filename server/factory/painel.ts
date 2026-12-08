@@ -55,15 +55,15 @@ export async function criarCanal(b: Record<string, unknown>): Promise<Resp> {
   const nome = typeof b.nome === 'string' ? b.nome.trim() : '';
   const vozId = typeof b.vozId === 'string' ? b.vozId.trim() : '';
   if (nome.length < 2 || nome.length > 60) return erro(422, 'INVALID', 'o nome do canal precisa ter de 2 a 60 letras');
-  if (!/^[A-Za-z0-9_-]{5,64}$/.test(vozId)) return erro(422, 'INVALID', 'o ID da voz (ElevenLabs) parece errado: só letras e números, de 5 a 64 caracteres');
+  if (vozId && !/^[A-Za-z0-9_-]{5,64}$/.test(vozId)) return erro(422, 'INVALID', 'o ID da voz (ElevenLabs) parece errado: só letras e números, de 5 a 64 caracteres');
 
   const id = await tx(async (c) => {
     const ja = await c.query<{ id: string }>(`SELECT id FROM channels WHERE lower(name) = lower($1) AND active LIMIT 1`, [nome]);
     if (ja.rows[0]) return ja.rows[0].id;
     return (await c.query<{ id: string }>(`INSERT INTO channels (name) VALUES ($1) RETURNING id`, [nome])).rows[0].id;
   });
-  await setVoice(id, { provider: 'elevenlabs', voiceId: vozId, rate: 1, pitch: 0, breathMs: 220 });
-  return { status: 201, body: { id, nome } };
+  if (vozId) await setVoice(id, { provider: 'elevenlabs', voiceId: vozId, rate: 1, pitch: 0, breathMs: 220 });
+  return { status: 201, body: { id, nome, vozOk: Boolean(vozId) } };
 }
 
 export async function criarVideo(b: Record<string, unknown>): Promise<Resp> {

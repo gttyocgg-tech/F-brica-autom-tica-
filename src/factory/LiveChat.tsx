@@ -94,12 +94,12 @@ export function LiveChat() {
     agir(async () => {
       const r = await criarVideos(canalId, alvo.map((i) => i.id));
       setEscolhidas(new Set());
-      return `${r.criados.length === 1 ? 'Vídeo criado' : `${r.criados.length} vídeos criados`}. Veja em Produção e toque em "Escrever roteiro".${r.semVoz ? ' Atenção: este canal ainda não tem voz; configure em Produção → Novo canal.' : ''}`;
+      return `${r.criados.length === 1 ? 'Vídeo criado' : `${r.criados.length} vídeos criados`}. Veja em Produção e toque em "Escrever roteiro".${r.semVoz ? ' Atenção: este canal ainda não tem voz; toque em "voz" no cartão do canal, no menu da esquerda.' : ''}`;
     });
 
   if (semSenha) return <p role="alert" className="px-3 py-4 text-sm text-state-waiting">Entre como administrador em Configurações → Ferramentas para conversar com os agentes.</p>;
   if (erro && !canais) return <p role="alert" className="px-3 py-4 text-sm text-state-error">{erro}</p>;
-  if (canais && canais.length === 0) return <p className="px-3 py-4 text-sm text-ink-300">Crie um canal primeiro: abra Produção → Novo canal. Cada canal tem a sua conversa com cada agente.</p>;
+  if (canais && canais.length === 0) return <p className="px-3 py-4 text-sm text-ink-300">Crie um canal primeiro: menu da esquerda → + Canal. Cada canal tem a sua conversa com cada agente.</p>;
 
   return (
     <>

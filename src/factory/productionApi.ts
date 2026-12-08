@@ -67,7 +67,7 @@ export function resumoDaEquipe(r: Pick<CanalCriado, 'pauteiro' | 'designer'>): s
   if (r.designer === 'iniciado') partes.push('O Designer já começou a foto de perfil e o banner.');
   else if (r.designer === 'sem_chave') partes.push('Para o Designer criar a foto de perfil e o banner, falta a chave de imagens (GEMINI_API_KEY) no Railway.');
   if (r.pauteiro === 'iniciado') partes.push('O Pauteiro já começou a buscar as 10 primeiras ideias.');
-  else partes.push('Para o Pauteiro buscar ideias, falta a chave de IA (uma destas: GEMINI_API_KEY, ANTHROPIC_API_KEY, OPENAI_API_KEY, OPENROUTER_API_KEY, DEEPSEEK_API_KEY ou GROQ_API_KEY) no Railway.');
+  else partes.push('Para o Pauteiro buscar ideias, falta a chave de IA (uma destas: qualquer uma, ex.: GEMINI_API_KEY, OPENAI_API_KEY, ANTHROPIC_API_KEY, ou IA_1_URL + IA_1_KEY) no Railway.');
   if (r.designer === 'iniciado' || r.pauteiro === 'iniciado') partes.push('Acompanhe no escritório; as imagens aparecem no cartão do canal e as ideias no chat.');
   if (r.pauteiro === 'iniciado') partes.push('Piloto automático ligado: o Pauteiro manda as ideias no chat; cada ideia que você aprovar vira vídeo sozinha (roteiro, narração, imagens, montagem e auditoria) e para em "Aguardando você" para você publicar.');
   return partes.join(' ');

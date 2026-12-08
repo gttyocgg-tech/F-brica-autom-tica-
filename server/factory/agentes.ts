@@ -170,7 +170,7 @@ export async function enviar(canalId: string, agente: Agente, texto: string, dep
     if (e instanceof LlmError) {
       // a mensagem do usuário fica guardada; quem responde é o aviso de que não deu
       const aviso = e.code === 'UNAVAILABLE'
-        ? 'Ainda não consigo responder: falta ligar a chave de IA no servidor (GEMINI_API_KEY, ANTHROPIC_API_KEY, OPENAI_API_KEY, OPENROUTER_API_KEY, DEEPSEEK_API_KEY ou GROQ_API_KEY).'
+        ? 'Ainda não consigo responder: falta ligar a chave de IA no servidor (qualquer uma, ex.: GEMINI_API_KEY, OPENAI_API_KEY, ANTHROPIC_API_KEY, ou IA_1_URL + IA_1_KEY).'
         : `Não consegui responder agora (${e.message}). Tente de novo em instantes.`;
       return { minha, resposta: await salvar(canalId, agente, 'agente', aviso, { aviso: true }) };
     }

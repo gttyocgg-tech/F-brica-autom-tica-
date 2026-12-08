@@ -120,7 +120,7 @@ export function LiveChat() {
       </div>
       {dados && dados.ia === null && (
         <p role="alert" className="mx-3 mb-1 rounded border border-state-waiting/60 px-2 py-1.5 text-[11px] text-state-waiting">
-          A IA ainda não está ligada no servidor (falta uma chave de IA na Railway: GEMINI_API_KEY, ANTHROPIC_API_KEY, OPENAI_API_KEY, OPENROUTER_API_KEY, DEEPSEEK_API_KEY ou GROQ_API_KEY). Links do YouTube já funcionam; as respostas dos agentes não.
+          A IA ainda não está ligada no servidor (falta uma chave de IA na Railway: qualquer uma, ex.: GEMINI_API_KEY, OPENAI_API_KEY, ANTHROPIC_API_KEY, ou IA_1_URL + IA_1_KEY). Links do YouTube já funcionam; as respostas dos agentes não.
         </p>
       )}
 

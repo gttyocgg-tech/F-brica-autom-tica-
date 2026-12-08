@@ -2,7 +2,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { llm, LlmError, provedor, provedores } from '../server/factory/llm.ts';
 
-const CHAVES = ['ANTHROPIC_API_KEY', 'GEMINI_API_KEY', 'OPENAI_API_KEY', 'OPENROUTER_API_KEY', 'DEEPSEEK_API_KEY', 'GROQ_API_KEY', 'CHAT_PROVIDER', 'CHAT_MODEL', 'OPENAI_MODEL'];
+const CHAVES = ['ANTHROPIC_API_KEY', 'GEMINI_API_KEY', 'OPENAI_API_KEY', 'OPENROUTER_API_KEY', 'DEEPSEEK_API_KEY', 'GROQ_API_KEY', 'CHAT_PROVIDER', 'CHAT_MODEL', 'OPENAI_MODEL', 'MISTRAL_API_KEY', 'IA_1_URL', 'IA_1_KEY', 'IA_1_MODEL', 'IA_2_URL'];
 const guardado = Object.fromEntries(CHAVES.map((k) => [k, process.env[k]]));
 function env(o: Record<string, string>) {
   for (const k of CHAVES) delete process.env[k];
@@ -50,6 +50,19 @@ describe('llm com várias IAs', () => {
     const e = await llm('sis', msgs).catch((x) => x);
     expect(e).toBeInstanceOf(LlmError);
     expect(e.message).toMatch(/Gemini: .*401.*Groq: .*401/);
+  });
+
+  it('qualquer outra API: IA_1_URL + IA_1_KEY, no formato da OpenAI', async () => {
+    env({ IA_1_URL: 'https://minha-ia.exemplo.com/v1/', IA_1_KEY: 'k', IA_1_MODEL: 'modelo-x', IA_2_URL: 'https://sem-chave.exemplo.com', MISTRAL_API_KEY: 'm' });
+    expect(provedores()).toEqual(['mistral', 'ia_1']);
+    process.env.CHAT_PROVIDER = 'IA_1';
+    const f = vi.fn(async () => ok({ choices: [{ message: { content: 'minha' } }] }));
+    vi.stubGlobal('fetch', f);
+    expect(await llm('sis', msgs)).toBe('minha');
+    const [url, init] = f.mock.calls[0] as unknown as [string, RequestInit];
+    expect(url).toBe('https://minha-ia.exemplo.com/v1/chat/completions');
+    expect((init.headers as Record<string, string>).Authorization).toBe('Bearer k');
+    expect(JSON.parse(init.body as string).model).toBe('modelo-x');
   });
 
   it('sem chave nenhuma: avisa quais chaves servem', async () => {

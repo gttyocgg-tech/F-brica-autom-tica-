@@ -144,3 +144,23 @@ export async function agir(videoId: string, acao: Acao): Promise<Resp> {
   const r = await auditar(videoId);
   return { status: 200, body: { passou: r.passed, falhas: r.results.filter((x) => !x.ok).map((x) => ({ id: x.id, detalhe: x.detail ?? null })), originalidade } };
 }
+
+/** Estados em que o vídeo já foi (ou está indo) para o YouTube: aí não se apaga daqui. */
+const NO_YOUTUBE = ['enviando', 'enviado', 'publicado'];
+
+/**
+ * Cancela e apaga um vídeo: para a produção (o que estava no meio é descartado), tira o render da fila,
+ * devolve a ideia como "rejeitada" para o piloto não refazer, e apaga o vídeo e tudo dele no banco.
+ */
+export async function cancelarVideo(videoId: string): Promise<Resp> {
+  if (!UUID.test(videoId)) return erro(404, 'NOT_FOUND', 'video inexistente');
+  const { rows } = await pool.query<{ state: string; title: string }>(`SELECT state, title FROM videos WHERE id = $1`, [videoId]);
+  if (!rows[0]) return erro(404, 'NOT_FOUND', 'video inexistente');
+  if (NO_YOUTUBE.includes(rows[0].state)) return erro(409, 'CONFLICT', 'esse vídeo já foi enviado ao YouTube: apague por lá');
+  await tx(async (c) => {
+    await c.query(`UPDATE producoes SET status = 'failed', error = 'cancelado por você', updated_at = now() WHERE video_id = $1 AND status = 'running'`, [videoId]);
+    await c.query(`UPDATE video_ideas SET status = 'rejeitada', video_id = NULL WHERE video_id = $1`, [videoId]);
+    await c.query(`DELETE FROM videos WHERE id = $1`, [videoId]);
+  });
+  return { status: 200, body: { apagado: true, titulo: rows[0].title } };
+}

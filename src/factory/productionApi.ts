@@ -114,3 +114,7 @@ export interface DCanal {
 }
 /** O que falta para os agentes trabalharem (só administrador). */
 export const diagnostico = () => call<{ itens: DItem[]; canais: DCanal[] }>('GET', '/diagnostico');
+
+/** Para a produção e apaga o vídeo (menos os que já foram para o YouTube). */
+export const cancelarVideo = (id: string) => call<{ apagado: boolean; titulo: string }>('POST', `/videos/${encodeURIComponent(id)}/cancelar`);
+export const podeCancelar = (v: PVideo): boolean => !['enviando', 'enviado', 'publicado'].includes(v.estado);

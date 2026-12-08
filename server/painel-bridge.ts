@@ -5,6 +5,7 @@
 //   POST /api/painel/canais                   { nome, vozId }
 //   POST /api/painel/videos                   { canalId, titulo, roteiro, fonte? }
 //   POST /api/painel/videos/:id/(produzir|auditar|metadados|aprovar|publicar)
+//   POST /api/painel/videos/:id/cancelar      para a produção e apaga o vídeo (menos os já enviados ao YouTube)
 // Sem DATABASE_URL: 503. Os módulos da fábrica só carregam na primeira chamada.
 // ============================================================
 import type { IncomingMessage, ServerResponse } from 'node:http';
@@ -111,6 +112,11 @@ export async function handlePainel(req: IncomingMessage, res: ServerResponse, pa
     if (mr) {
       const a = await carregarAgentes();
       return enviar(res, 200, await a.escreverRoteiro(decodeURIComponent(mr[1])));
+    }
+    const mc = /^\/api\/painel\/videos\/([^/]+)\/cancelar$/.exec(pathname);
+    if (mc) {
+      const r = await p.cancelarVideo(decodeURIComponent(mc[1]));
+      return enviar(res, r.status, r.body);
     }
     const m = /^\/api\/painel\/videos\/([^/]+)\/(produzir|auditar|metadados|aprovar|publicar)$/.exec(pathname);
     if (m) {

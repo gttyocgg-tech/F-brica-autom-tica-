@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { cx } from '../app/ui.tsx';
 import { getAdminToken } from './keysApi.ts';
-import { ESTADO_TEXTO, PainelError, agir, andamento, botoes, criarVideo, listar, type PAcao, type PLista, type PVideo } from './productionApi.ts';
+import { ESTADO_TEXTO, PainelError, agir, andamento, botoes, cancelarVideo, criarVideo, listar, podeCancelar, type PAcao, type PLista, type PVideo } from './productionApi.ts';
 
 const inputCls = 'w-full rounded-md border border-ink-700 bg-ink-900 px-2.5 py-2 text-sm text-ink-100 placeholder:text-ink-500';
 const btnCls = 'rounded-md border border-brand/60 bg-brand/10 px-3 py-1.5 text-xs text-brand hover:bg-brand/20 disabled:opacity-50';
+const cancelCls = 'rounded-md border border-state-error/60 px-3 py-1.5 text-xs text-state-error hover:bg-state-error/10 disabled:opacity-50';
 
 function descreve(acao: PAcao, r: Record<string, unknown>): string {
   if (acao === 'roteiro') return 'Roteiro escrito. Agora toque em "Produzir vídeo".';
@@ -67,6 +68,12 @@ export function ProductionPanel({ mode, onClose }: { mode: 'live' | 'demo'; onCl
   const clicar = (v: PVideo, acao: PAcao) => {
     if (acao === 'publicar' && !window.confirm(`Publicar "${v.titulo}" no YouTube agora?`)) return;
     void tentar(`${v.id}:${acao}`, async () => descreve(acao, await agir(v.id, acao)));
+  };
+
+  const cancelar = (v: PVideo) => {
+    const rodando = v.producao?.status === 'running' ? ' O agente que está trabalhando nele para e o que ele fez é jogado fora.' : '';
+    if (!window.confirm(`Cancelar e apagar "${v.titulo}"?${rodando} Isso não dá para desfazer.`)) return;
+    void tentar(`${v.id}:cancelar`, async () => `"${(await cancelarVideo(v.id)).titulo}" foi cancelado e apagado.`);
   };
 
   const semSenha = !demo && !getAdminToken();
@@ -138,6 +145,12 @@ export function ProductionPanel({ mode, onClose }: { mode: 'live' | 'demo'; onCl
                         {busy === `${v.id}:${b.acao}` ? 'Aguarde…' : b.texto}
                       </button>
                     ))}
+                    {!demo && podeCancelar(v) && (
+                      <button type="button" className={cancelCls}
+                        disabled={busy === `${v.id}:cancelar`} onClick={() => cancelar(v)}>
+                        {busy === `${v.id}:cancelar` ? 'Apagando…' : 'Cancelar e apagar'}
+                      </button>
+                    )}
                   </div>
                 </section>
               );

@@ -1,27 +1,29 @@
-// Várias IAs: ordem, escolha forçada e troca automática quando uma falha.
-import { afterEach, describe, expect, it, vi } from 'vitest';
-import { llm, LlmError, provedor, provedores } from '../server/factory/llm.ts';
+// Qualquer IA: ordem, escolha forçada, vários modelos e troca automática quando uma falha.
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { ias, llm, LlmError, perguntar, provedor } from '../server/factory/llm.ts';
 
-const CHAVES = ['ANTHROPIC_API_KEY', 'GEMINI_API_KEY', 'OPENAI_API_KEY', 'OPENROUTER_API_KEY', 'DEEPSEEK_API_KEY', 'GROQ_API_KEY', 'CHAT_PROVIDER', 'CHAT_MODEL', 'OPENAI_MODEL', 'MISTRAL_API_KEY', 'IA_1_URL', 'IA_1_KEY', 'IA_1_MODEL', 'IA_2_URL'];
-const guardado = Object.fromEntries(CHAVES.map((k) => [k, process.env[k]]));
+const ehDeIa = (k: string) => /_API_KEY$|^IA_|^CHAT_|_MODEL$|^OPENAI_BASE_URL$|^DATABASE_URL$/.test(k);
+const guardado = Object.fromEntries(Object.entries(process.env).filter(([k]) => ehDeIa(k)));
 function env(o: Record<string, string>) {
-  for (const k of CHAVES) delete process.env[k];
+  for (const k of Object.keys(process.env)) if (ehDeIa(k)) delete process.env[k];
   Object.assign(process.env, o);
 }
+beforeEach(() => env({}));
 afterEach(() => {
-  for (const k of CHAVES) { if (guardado[k] === undefined) delete process.env[k]; else process.env[k] = guardado[k]; }
+  env(guardado as Record<string, string>);
   vi.unstubAllGlobals();
 });
 const ok = (corpo: unknown) => new Response(JSON.stringify(corpo), { status: 200 });
 const msgs = [{ role: 'user' as const, text: 'oi' }];
+const ids = async () => (await ias()).map((x) => x.id);
 
-describe('llm com várias IAs', () => {
-  it('lista todas as que têm chave, na ordem, e CHAT_PROVIDER passa uma para a frente', () => {
+describe('llm com qualquer IA', () => {
+  it('lista todas as que têm chave, na ordem, e CHAT_PROVIDER passa uma para a frente', async () => {
     env({ GEMINI_API_KEY: 'g', OPENAI_API_KEY: 'o', GROQ_API_KEY: 'q' });
-    expect(provedores()).toEqual(['gemini', 'openai', 'groq']);
+    expect(await ids()).toEqual(['gemini', 'openai', 'groq']);
     process.env.CHAT_PROVIDER = 'openai';
-    expect(provedores()).toEqual(['openai', 'gemini', 'groq']);
-    expect(provedor()).toBe('openai');
+    expect(await ids()).toEqual(['openai', 'gemini', 'groq']);
+    expect(await provedor()).toBe('openai');
   });
 
   it('só com a chave da OpenAI já funciona', async () => {
@@ -44,29 +46,41 @@ describe('llm com várias IAs', () => {
     expect(f).toHaveBeenCalledTimes(2);
   });
 
+  it('numa API com vários modelos, tenta o próximo modelo antes de trocar de API', async () => {
+    env({ IA_REVENDA_URL: 'https://revenda.exemplo.com/v1', IA_REVENDA_KEY: 'k', IA_REVENDA_MODEL: 'claude-x, gpt-y', IA_REVENDA_NOME: 'Minha revenda' });
+    const modelos: string[] = [];
+    vi.stubGlobal('fetch', vi.fn(async (_u: string, init: RequestInit) => {
+      const m = JSON.parse(init.body as string).model as string;
+      modelos.push(m);
+      return m === 'claude-x' ? new Response('sem saldo', { status: 402 }) : ok({ choices: [{ message: { content: 'ok' } }] });
+    }));
+    expect(await llm('sis', msgs)).toBe('ok');
+    expect(modelos).toEqual(['claude-x', 'gpt-y']);
+  });
+
+  it('qualquer outra API pelas variáveis, sem limite de quantidade e em qualquer formato', async () => {
+    env({ IA_A_URL: 'https://a.exemplo.com/v1/', IA_A_KEY: 'k', IA_A_MODEL: 'm',
+      IA_CLAUDE_REVENDA_URL: 'https://b.exemplo.com', IA_CLAUDE_REVENDA_KEY: 'kb', IA_CLAUDE_REVENDA_MODEL: 'claude-z', IA_CLAUDE_REVENDA_FORMATO: 'anthropic',
+      IA_SEMCHAVE_URL: 'https://c.exemplo.com', MISTRAL_API_KEY: 'mi' });
+    expect(await ids()).toEqual(['mistral', 'ia_a', 'ia_claude_revenda']);
+    const f = vi.fn(async () => ok({ content: [{ type: 'text', text: 'do claude' }] }));
+    vi.stubGlobal('fetch', f);
+    const claude = (await ias()).find((x) => x.id === 'ia_claude_revenda')!;
+    expect(await perguntar(claude, 'claude-z', 'sis', msgs)).toBe('do claude');
+    const [url, init] = f.mock.calls[0] as unknown as [string, RequestInit];
+    expect(url).toBe('https://b.exemplo.com/v1/messages');
+    expect(init.headers).toMatchObject({ 'x-api-key': 'kb', Authorization: 'Bearer kb' });
+  });
+
   it('todas falham: o erro conta o motivo de cada uma', async () => {
     env({ GEMINI_API_KEY: 'g', GROQ_API_KEY: 'q' });
     vi.stubGlobal('fetch', vi.fn(async () => new Response('nope', { status: 401 })));
     const e = await llm('sis', msgs).catch((x) => x);
     expect(e).toBeInstanceOf(LlmError);
-    expect(e.message).toMatch(/Gemini: .*401.*Groq: .*401/);
+    expect(e.message).toMatch(/Gemini.*401.*Groq.*401/);
   });
 
-  it('qualquer outra API: IA_1_URL + IA_1_KEY, no formato da OpenAI', async () => {
-    env({ IA_1_URL: 'https://minha-ia.exemplo.com/v1/', IA_1_KEY: 'k', IA_1_MODEL: 'modelo-x', IA_2_URL: 'https://sem-chave.exemplo.com', MISTRAL_API_KEY: 'm' });
-    expect(provedores()).toEqual(['mistral', 'ia_1']);
-    process.env.CHAT_PROVIDER = 'IA_1';
-    const f = vi.fn(async () => ok({ choices: [{ message: { content: 'minha' } }] }));
-    vi.stubGlobal('fetch', f);
-    expect(await llm('sis', msgs)).toBe('minha');
-    const [url, init] = f.mock.calls[0] as unknown as [string, RequestInit];
-    expect(url).toBe('https://minha-ia.exemplo.com/v1/chat/completions');
-    expect((init.headers as Record<string, string>).Authorization).toBe('Bearer k');
-    expect(JSON.parse(init.body as string).model).toBe('modelo-x');
-  });
-
-  it('sem chave nenhuma: avisa quais chaves servem', async () => {
-    env({});
-    await expect(llm('sis', msgs)).rejects.toThrow(/OPENAI_API_KEY/);
+  it('sem nenhuma: explica onde cadastrar', async () => {
+    await expect(llm('sis', msgs)).rejects.toThrow(/APIs de IA/);
   });
 });

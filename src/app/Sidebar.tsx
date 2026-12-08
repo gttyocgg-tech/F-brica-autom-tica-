@@ -8,6 +8,7 @@ import { ReadyTab } from '../factory/ReadyTab.tsx';
 import { getAdminToken } from '../factory/keysApi.ts';
 import { criarCanal, diagnostico, listar, PainelError, refazerIdentidade, resumoDaEquipe, verIdentidade, type DCanal, type DItem, type PIdentidade } from '../factory/productionApi.ts';
 import { NewChannelDialog } from '../factory/NewChannelDialog.tsx';
+import { IaApis } from '../factory/IaApis.tsx';
 import { removeChannel, useChannels } from '../factory/channelStore.ts';
 import { channelColor } from '../factory/roles.ts';
 import { DEMO_VIDEOS } from '../factory/videos.ts';
@@ -419,6 +420,7 @@ function MyChannels({ onNewChannel }: { onNewChannel: () => void }) {
   const channels = useChannels();
   const sit = useSituacaoNoServidor(channels);
   const [diag, setDiag] = useState(false);
+  const [iaAberta, setIaAberta] = useState(false);
   const fmt = { longo: 'vídeo longo', shorts: 'shorts', ambos: 'longo e shorts' } as const;
   return (
     <section className="mb-3 px-2" aria-label="Meus canais">
@@ -438,6 +440,15 @@ function MyChannels({ onNewChannel }: { onNewChannel: () => void }) {
         Diagnóstico: por que os agentes não trabalham?
       </button>
       {diag && <Diagnostico onClose={() => setDiag(false)} />}
+      <button
+        type="button"
+        onClick={() => setIaAberta((d) => !d)}
+        className="mt-1.5 flex w-full items-center justify-center gap-1.5 rounded-md border border-ink-700 px-3 py-1.5 text-xs text-ink-300 hover:text-brand"
+        aria-expanded={iaAberta}
+      >
+        APIs de IA dos agentes
+      </button>
+      {iaAberta && <IaApis onClose={() => setIaAberta(false)} />}
       {channels.length > 0 && (
         <ul className="mt-2 space-y-1">
           {channels.map((c) => (

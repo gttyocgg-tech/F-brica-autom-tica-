@@ -118,3 +118,14 @@ export const diagnostico = () => call<{ itens: DItem[]; canais: DCanal[] }>('GET
 /** Para a produção e apaga o vídeo (menos os que já foram para o YouTube). */
 export const cancelarVideo = (id: string) => call<{ apagado: boolean; titulo: string }>('POST', `/videos/${encodeURIComponent(id)}/cancelar`);
 export const podeCancelar = (v: PVideo): boolean => !['enviando', 'enviado', 'publicado'].includes(v.estado);
+
+// ---------- APIs de IA (qualquer site que venda API) ----------
+export type IaFormato = 'openai' | 'anthropic' | 'gemini';
+export interface IaApi { id: string; nome: string; descricao: string; formato: IaFormato; url: string; chaveFim: string; modelos: string[]; ativa: boolean; chaveOk: boolean }
+export interface IaDoAmbiente { id: string; nome: string; formato: IaFormato; modelos: string[] }
+export interface IaSalvar { id?: string; nome: string; descricao: string; formato: IaFormato; url: string; chave: string; modelos: string; ativa: boolean }
+export const listarIas = () => call<{ apis: IaApi[]; doAmbiente: IaDoAmbiente[] }>('GET', '/ias');
+export const salvarIa = (b: IaSalvar) => call<IaApi>('POST', '/ias', b);
+export const apagarIa = (id: string) => call<{ ok: true }>('POST', `/ias/${encodeURIComponent(id)}/apagar`);
+export const subirIa = (id: string) => call<{ ok: true }>('POST', `/ias/${encodeURIComponent(id)}/subir`);
+export const testarIa = (id: string) => call<{ resultados: { modelo: string; ok: boolean; detalhe: string }[] }>('POST', `/ias/${encodeURIComponent(id)}/testar`);

@@ -6,6 +6,9 @@
 //   POST /api/painel/videos                   { canalId, titulo, roteiro, fonte? }
 //   POST /api/painel/videos/:id/(produzir|auditar|metadados|aprovar|publicar)
 //   POST /api/painel/videos/:id/cancelar      para a produção e apaga o vídeo (menos os já enviados ao YouTube)
+//   GET  /api/painel/ias                      APIs de IA cadastradas (sem a chave) + as das variáveis
+//   POST /api/painel/ias                      { id?, nome, descricao, formato, url, chave, modelos, ativa }
+//   POST /api/painel/ias/:id/(apagar|subir|testar)
 // Sem DATABASE_URL: 503. Os módulos da fábrica só carregam na primeira chamada.
 // ============================================================
 import type { IncomingMessage, ServerResponse } from 'node:http';
@@ -62,12 +65,17 @@ export async function handlePainel(req: IncomingMessage, res: ServerResponse, pa
       if (!/^[0-9a-f-]{36}$/i.test(id)) return erro(res, 404, 'NOT_FOUND', 'canal inexistente');
       return enviar(res, 200, await (await carregarIdentidade()).verIdentidade(id));
     }
+    if (pathname === '/api/painel/ias' && metodo === 'GET') {
+      const { listarApis } = await import('./factory/ia-apis.ts');
+      const doAmbiente = (await carregarLlm()).iasDoAmbiente().map((x) => ({ id: x.id, nome: x.nome, formato: x.formato, modelos: x.modelos }));
+      return enviar(res, 200, { apis: await listarApis(), doAmbiente });
+    }
     if (pathname === '/api/painel/chat' && metodo === 'GET') {
       const a = await carregarAgentes();
       const q = new URLSearchParams(search);
       const agente = q.get('agente');
       if (!a.ehAgente(agente)) return erro(res, 422, 'INVALID', 'agente desconhecido');
-      const provedor = (await carregarLlm()).provedor();
+      const provedor = await (await carregarLlm()).provedor();
       return enviar(res, 200, { ...(await a.conversa(q.get('canalId') ?? '', agente)), ia: provedor });
     }
     if (metodo !== 'POST') return erro(res, 404, 'NOT_FOUND', 'rota inexistente');
@@ -83,6 +91,29 @@ export async function handlePainel(req: IncomingMessage, res: ServerResponse, pa
       const tipo: ('perfil' | 'banner')[] | undefined = b.tipo === 'perfil' ? ['perfil'] : b.tipo === 'banner' ? ['banner'] : undefined;
       void ident.iniciarIdentidade(id, undefined, tipo);
       return enviar(res, 202, { ok: true });
+    }
+    if (pathname === '/api/painel/ias') {
+      const { salvarApi } = await import('./factory/ia-apis.ts');
+      return enviar(res, 200, await salvarApi(b));
+    }
+    const mia = /^\/api\/painel\/ias\/([0-9a-f-]{36})\/(apagar|subir|testar)$/i.exec(pathname);
+    if (mia) {
+      const x = await import('./factory/ia-apis.ts');
+      if (mia[2] === 'apagar') { await x.apagarApi(mia[1]); return enviar(res, 200, { ok: true }); }
+      if (mia[2] === 'subir') { await x.subirApi(mia[1]); return enviar(res, 200, { ok: true }); }
+      const api = await x.apiPorId(mia[1]);
+      if (!api) return erro(res, 404, 'NOT_FOUND', 'API não encontrada (ou a chave precisa ser cadastrada de novo)');
+      const { perguntar } = await carregarLlm();
+      const resultados: { modelo: string; ok: boolean; detalhe: string }[] = [];
+      for (const modelo of (api.modelos.length ? api.modelos : ['']).slice(0, 10)) {
+        try {
+          const t = await perguntar(api, modelo, 'Responda em uma frase curta.', [{ role: 'user', text: 'Diga "funcionando".' }]);
+          resultados.push({ modelo, ok: Boolean(t), detalhe: t ? t.slice(0, 120) : 'resposta vazia' });
+        } catch (e) {
+          resultados.push({ modelo, ok: false, detalhe: (e as Error).message.slice(0, 300) });
+        }
+      }
+      return enviar(res, 200, { resultados });
     }
     if (pathname === '/api/painel/canais') {
       const r = await p.criarCanal(b);

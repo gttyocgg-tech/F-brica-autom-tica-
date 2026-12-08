@@ -1,15 +1,16 @@
 // ============================================================
 // server/factory/llm.ts — modelo de linguagem dos agentes (Pauteiro, Roteirista, Auditor, conversa)
 //
-// Aceita qualquer IA. Usa todas as que tiverem chave, uma atrás da outra: se uma falhar (sem
-// crédito, fora do ar, recusou), tenta a próxima. Chaves conhecidas (variáveis da Railway):
-//   ANTHROPIC_API_KEY · GEMINI_API_KEY · OPENAI_API_KEY · OPENROUTER_API_KEY · DEEPSEEK_API_KEY
-//   GROQ_API_KEY · MISTRAL_API_KEY · XAI_API_KEY · TOGETHER_API_KEY · FIREWORKS_API_KEY
-//   PERPLEXITY_API_KEY · CEREBRAS_API_KEY · DASHSCOPE_API_KEY · MOONSHOT_API_KEY
-// Qualquer outra API no formato da OpenAI (/chat/completions): IA_1_URL + IA_1_KEY + IA_1_MODEL
-// (e IA_2_…, até IA_9_…). CHAT_PROVIDER escolhe a primeira (ex.: openai, ia_1). CHAT_MODEL troca
-// o modelo da primeira; <NOME>_MODEL (ex.: OPENAI_MODEL) troca o de cada uma. OPENAI_BASE_URL
-// também aponta a OpenAI para outro endereço.
+// Aceita QUALQUER API de IA, sem limite:
+//  1. As que você cadastra no painel (Escritório → "APIs de IA"): nome, descrição, formato
+//     (OpenAI/compatível, Claude ou Gemini), endereço, chave e modelos. Serve para revendas que
+//     vendem vários modelos numa chave só. São tentadas primeiro, na ordem da lista.
+//  2. Chaves nas variáveis da Railway: ANTHROPIC_API_KEY, GEMINI_API_KEY, OPENAI_API_KEY e as
+//     outras de CONHECIDAS abaixo; ou IA_<qualquer coisa>_URL + _KEY (+ _MODEL, + _FORMATO).
+// Usa todas, uma atrás da outra, e em cada uma todos os modelos da lista: se um falhar (sem
+// crédito, fora do ar, recusou), tenta o próximo. CHAT_PROVIDER escolhe a primeira (ex.: openai).
+// CHAT_MODEL troca o modelo da primeira; <NOME>_MODEL (ex.: OPENAI_MODEL, aceita vários separados
+// por vírgula) troca os de cada uma. OPENAI_BASE_URL aponta a OpenAI para outro endereço.
 // ============================================================
 export interface Msg { role: 'user' | 'model'; text: string }
 export type Llm = (system: string, mensagens: Msg[], opcoes?: { json?: boolean }) => Promise<string>;
@@ -19,60 +20,80 @@ export class LlmError extends Error {
 }
 
 export type Provedor = string;
-type Formato = 'anthropic' | 'gemini' | 'openai';
-interface Def { id: string; chave: string; nome: string; modelo: string; formato: Formato; base?: string }
+export type Formato = 'anthropic' | 'gemini' | 'openai';
+/** Uma IA pronta para chamar: url vazia = endereço oficial do formato. */
+export interface Ia { id: string; nome: string; formato: Formato; url: string; chave: string; modelos: string[]; doPainel?: boolean }
 
-const CONHECIDAS: Def[] = [
-  { id: 'anthropic', chave: 'ANTHROPIC_API_KEY', nome: 'Claude', modelo: 'claude-sonnet-5-5', formato: 'anthropic' },
-  { id: 'gemini', chave: 'GEMINI_API_KEY', nome: 'Gemini', modelo: 'gemini-2.5-flash', formato: 'gemini' },
-  { id: 'openai', chave: 'OPENAI_API_KEY', nome: 'ChatGPT', modelo: 'gpt-4.1-mini', formato: 'openai', base: 'https://api.openai.com/v1' },
-  { id: 'openrouter', chave: 'OPENROUTER_API_KEY', nome: 'OpenRouter', modelo: 'openrouter/auto', formato: 'openai', base: 'https://openrouter.ai/api/v1' },
-  { id: 'deepseek', chave: 'DEEPSEEK_API_KEY', nome: 'DeepSeek', modelo: 'deepseek-chat', formato: 'openai', base: 'https://api.deepseek.com/v1' },
-  { id: 'groq', chave: 'GROQ_API_KEY', nome: 'Groq', modelo: 'llama-3.3-70b-versatile', formato: 'openai', base: 'https://api.groq.com/openai/v1' },
-  { id: 'mistral', chave: 'MISTRAL_API_KEY', nome: 'Mistral', modelo: 'mistral-small-latest', formato: 'openai', base: 'https://api.mistral.ai/v1' },
-  { id: 'xai', chave: 'XAI_API_KEY', nome: 'Grok (xAI)', modelo: 'grok-3-mini', formato: 'openai', base: 'https://api.x.ai/v1' },
-  { id: 'together', chave: 'TOGETHER_API_KEY', nome: 'Together', modelo: 'meta-llama/Llama-3.3-70B-Instruct-Turbo', formato: 'openai', base: 'https://api.together.xyz/v1' },
-  { id: 'fireworks', chave: 'FIREWORKS_API_KEY', nome: 'Fireworks', modelo: 'accounts/fireworks/models/llama-v3p3-70b-instruct', formato: 'openai', base: 'https://api.fireworks.ai/inference/v1' },
-  { id: 'perplexity', chave: 'PERPLEXITY_API_KEY', nome: 'Perplexity', modelo: 'sonar', formato: 'openai', base: 'https://api.perplexity.ai' },
-  { id: 'cerebras', chave: 'CEREBRAS_API_KEY', nome: 'Cerebras', modelo: 'llama-3.3-70b', formato: 'openai', base: 'https://api.cerebras.ai/v1' },
-  { id: 'dashscope', chave: 'DASHSCOPE_API_KEY', nome: 'Qwen (Alibaba)', modelo: 'qwen-plus', formato: 'openai', base: 'https://dashscope-intl.aliyuncs.com/compatible-mode/v1' },
-  { id: 'moonshot', chave: 'MOONSHOT_API_KEY', nome: 'Kimi (Moonshot)', modelo: 'moonshot-v1-32k', formato: 'openai', base: 'https://api.moonshot.ai/v1' },
+interface Conhecida { id: string; env: string; nome: string; modelo: string; formato: Formato; url: string }
+const CONHECIDAS: Conhecida[] = [
+  { id: 'anthropic', env: 'ANTHROPIC_API_KEY', nome: 'Claude', modelo: 'claude-sonnet-5-5', formato: 'anthropic', url: '' },
+  { id: 'gemini', env: 'GEMINI_API_KEY', nome: 'Gemini', modelo: 'gemini-2.5-flash', formato: 'gemini', url: '' },
+  { id: 'openai', env: 'OPENAI_API_KEY', nome: 'ChatGPT', modelo: 'gpt-4.1-mini', formato: 'openai', url: 'https://api.openai.com/v1' },
+  { id: 'openrouter', env: 'OPENROUTER_API_KEY', nome: 'OpenRouter', modelo: 'openrouter/auto', formato: 'openai', url: 'https://openrouter.ai/api/v1' },
+  { id: 'deepseek', env: 'DEEPSEEK_API_KEY', nome: 'DeepSeek', modelo: 'deepseek-chat', formato: 'openai', url: 'https://api.deepseek.com/v1' },
+  { id: 'groq', env: 'GROQ_API_KEY', nome: 'Groq', modelo: 'llama-3.3-70b-versatile', formato: 'openai', url: 'https://api.groq.com/openai/v1' },
+  { id: 'mistral', env: 'MISTRAL_API_KEY', nome: 'Mistral', modelo: 'mistral-small-latest', formato: 'openai', url: 'https://api.mistral.ai/v1' },
+  { id: 'xai', env: 'XAI_API_KEY', nome: 'Grok (xAI)', modelo: 'grok-3-mini', formato: 'openai', url: 'https://api.x.ai/v1' },
+  { id: 'together', env: 'TOGETHER_API_KEY', nome: 'Together', modelo: 'meta-llama/Llama-3.3-70B-Instruct-Turbo', formato: 'openai', url: 'https://api.together.xyz/v1' },
+  { id: 'fireworks', env: 'FIREWORKS_API_KEY', nome: 'Fireworks', modelo: 'accounts/fireworks/models/llama-v3p3-70b-instruct', formato: 'openai', url: 'https://api.fireworks.ai/inference/v1' },
+  { id: 'perplexity', env: 'PERPLEXITY_API_KEY', nome: 'Perplexity', modelo: 'sonar', formato: 'openai', url: 'https://api.perplexity.ai' },
+  { id: 'cerebras', env: 'CEREBRAS_API_KEY', nome: 'Cerebras', modelo: 'llama-3.3-70b', formato: 'openai', url: 'https://api.cerebras.ai/v1' },
+  { id: 'dashscope', env: 'DASHSCOPE_API_KEY', nome: 'Qwen (Alibaba)', modelo: 'qwen-plus', formato: 'openai', url: 'https://dashscope-intl.aliyuncs.com/compatible-mode/v1' },
+  { id: 'moonshot', env: 'MOONSHOT_API_KEY', nome: 'Kimi (Moonshot)', modelo: 'moonshot-v1-32k', formato: 'openai', url: 'https://api.moonshot.ai/v1' },
 ];
-export const CHAVES_IA = [...CONHECIDAS.map((d) => d.chave), 'IA_1_URL + IA_1_KEY (qualquer outra)'];
 
-/** As APIs extras que você mesmo cadastrou: IA_1_URL, IA_1_KEY, IA_1_MODEL (até IA_9). */
-function extras(): Def[] {
-  const out: Def[] = [];
-  for (let n = 1; n <= 9; n++) {
-    const url = process.env[`IA_${n}_URL`];
-    if (!url || !process.env[`IA_${n}_KEY`]) continue;
-    let host = url;
-    try { host = new URL(url).host; } catch { /* mostra como veio */ }
-    out.push({ id: `ia_${n}`, chave: `IA_${n}_KEY`, nome: process.env[`IA_${n}_NOME`] || `IA ${n} (${host})`,
-      modelo: process.env[`IA_${n}_MODEL`] || '', formato: 'openai', base: url });
+const lista = (v: string | undefined) => (v ?? '').split(',').map((x) => x.trim()).filter(Boolean);
+const FORMATOS: Formato[] = ['openai', 'anthropic', 'gemini'];
+
+/** IAs das variáveis de ambiente (Railway). */
+export function iasDoAmbiente(): Ia[] {
+  const out: Ia[] = CONHECIDAS.filter((c) => process.env[c.env]).map((c) => ({
+    id: c.id, nome: c.nome, formato: c.formato, chave: process.env[c.env] as string,
+    url: (c.id === 'openai' && process.env.OPENAI_BASE_URL) || c.url,
+    modelos: lista(process.env[`${c.id.toUpperCase()}_MODEL`]).length ? lista(process.env[`${c.id.toUpperCase()}_MODEL`]) : [c.modelo],
+  }));
+  // qualquer outra: IA_<nome>_URL + IA_<nome>_KEY (+ _MODEL, _FORMATO, _NOME), sem limite de quantidade
+  for (const k of Object.keys(process.env).sort()) {
+    const m = /^IA_(.+)_URL$/.exec(k);
+    if (!m || !process.env[k] || !process.env[`IA_${m[1]}_KEY`]) continue;
+    const f = (process.env[`IA_${m[1]}_FORMATO`] ?? 'openai').toLowerCase() as Formato;
+    let host = process.env[k] as string;
+    try { host = new URL(host).host; } catch { /* mostra como veio */ }
+    out.push({ id: `ia_${m[1].toLowerCase()}`, nome: process.env[`IA_${m[1]}_NOME`] || `IA ${m[1]} (${host})`,
+      formato: FORMATOS.includes(f) ? f : 'openai', url: process.env[k] as string,
+      chave: process.env[`IA_${m[1]}_KEY`] as string, modelos: lista(process.env[`IA_${m[1]}_MODEL`]) });
   }
   return out;
 }
 
-function comChave(): Def[] {
-  return [...CONHECIDAS.filter((d) => Boolean(process.env[d.chave])), ...extras()];
+/** IAs cadastradas no painel (banco). Sem banco ou com erro: nenhuma. */
+async function iasDoPainel(): Promise<Ia[]> {
+  if (!process.env.DATABASE_URL) return [];
+  try {
+    const { apisAtivas } = await import('./ia-apis.ts');
+    return (await apisAtivas()).map((a) => ({ ...a, doPainel: true }));
+  } catch {
+    return [];
+  }
 }
 
-/** Todas as IAs com chave, na ordem em que serão tentadas. */
-export function provedores(): Provedor[] {
-  const ids = comChave().map((d) => d.id);
+/** Todas as IAs disponíveis, na ordem em que serão tentadas. */
+export async function ias(): Promise<Ia[]> {
+  const todas = [...(await iasDoPainel()), ...iasDoAmbiente()];
   const forcado = process.env.CHAT_PROVIDER?.toLowerCase();
-  return forcado && ids.includes(forcado) ? [forcado, ...ids.filter((p) => p !== forcado)] : ids;
+  const i = forcado ? todas.findIndex((x) => x.id === forcado) : -1;
+  if (i > 0) todas.unshift(...todas.splice(i, 1));
+  const cm = process.env.CHAT_MODEL;
+  if (cm && todas[0] && !todas[0].doPainel && !lista(process.env[`${todas[0].id.toUpperCase()}_MODEL`]).length) todas[0] = { ...todas[0], modelos: [cm] };
+  return todas;
 }
 
-/** A IA que será tentada primeiro (null = nenhuma chave). */
-export function provedor(): Provedor | null {
-  return provedores()[0] ?? null;
+/** A IA que será tentada primeiro (null = nenhuma). */
+export async function provedor(): Promise<Provedor | null> {
+  return (await ias())[0]?.id ?? null;
 }
 
-export function nomeDoProvedor(p: Provedor): string {
-  return comChave().find((d) => d.id === p)?.nome ?? p;
-}
+export const SEM_IA = 'nenhuma IA configurada: cadastre uma API em "APIs de IA" no painel, ou ponha uma chave nas variáveis da Railway (ex.: GEMINI_API_KEY, OPENAI_API_KEY, ANTHROPIC_API_KEY)';
 
 /** Junta mensagens seguidas do mesmo autor (as APIs exigem alternância) e garante que a primeira é do usuário. */
 export function normalizar(msgs: Msg[]): Msg[] {
@@ -99,12 +120,15 @@ async function chamar(url: string, init: RequestInit): Promise<unknown> {
   return r.json();
 }
 
-async function perguntar(d: Def, modelo: string, system: string, msgs: Msg[], json: boolean): Promise<string> {
-  const chave = process.env[d.chave] as string;
+/** Chama uma IA com um modelo. Devolve o texto (vazio se a IA não respondeu nada). */
+export async function perguntar(d: Ia, modelo: string, system: string, msgs: Msg[], json = false): Promise<string> {
+  const propria = Boolean(d.url) && !CONHECIDAS.some((c) => c.url && c.url === d.url);
+  const base = d.url.replace(/\/+$/, '');
   if (d.formato === 'gemini') {
-    const j = (await chamar(`https://generativelanguage.googleapis.com/v1beta/models/${modelo}:generateContent`, {
+    const raiz = base || 'https://generativelanguage.googleapis.com/v1beta';
+    const j = (await chamar(`${raiz}/models/${modelo}:generateContent`, {
       method: 'POST',
-      headers: { 'x-goog-api-key': chave, 'Content-Type': 'application/json' },
+      headers: { 'x-goog-api-key': d.chave, ...(propria ? { Authorization: `Bearer ${d.chave}` } : {}), 'Content-Type': 'application/json' },
       body: JSON.stringify({
         systemInstruction: { parts: [{ text: system }] },
         contents: msgs.map((m) => ({ role: m.role, parts: [{ text: m.text }] })),
@@ -115,9 +139,11 @@ async function perguntar(d: Def, modelo: string, system: string, msgs: Msg[], js
   }
   const sistema = json ? `${system}\n\nResponda SOMENTE com JSON válido, sem texto antes ou depois.` : system;
   if (d.formato === 'anthropic') {
-    const j = (await chamar('https://api.anthropic.com/v1/messages', {
+    const raiz = base || 'https://api.anthropic.com';
+    const url = /\/messages$/.test(raiz) ? raiz : /\/v1$/.test(raiz) ? `${raiz}/messages` : `${raiz}/v1/messages`;
+    const j = (await chamar(url, {
       method: 'POST',
-      headers: { 'x-api-key': chave, 'anthropic-version': '2023-06-01', 'Content-Type': 'application/json' },
+      headers: { 'x-api-key': d.chave, ...(propria ? { Authorization: `Bearer ${d.chave}` } : {}), 'anthropic-version': '2023-06-01', 'Content-Type': 'application/json' },
       body: JSON.stringify({
         model: modelo,
         max_tokens: 8000,
@@ -127,12 +153,11 @@ async function perguntar(d: Def, modelo: string, system: string, msgs: Msg[], js
     })) as { content?: { type: string; text?: string }[] };
     return (j.content ?? []).filter((c) => c.type === 'text').map((c) => c.text ?? '').join('').trim();
   }
-  // Formato da OpenAI: OpenAI e todas as compatíveis (OpenRouter, DeepSeek, Groq, IA_n_URL…)
-  let base = ((d.id === 'openai' && process.env.OPENAI_BASE_URL) || d.base || '').replace(/\/+$/, '');
-  if (!/\/chat\/completions$/.test(base)) base += '/chat/completions';
-  const j = (await chamar(base, {
+  // Formato da OpenAI: OpenAI e todas as compatíveis (revendas, OpenRouter, DeepSeek, Groq…)
+  const url = /\/chat\/completions$/.test(base) ? base : `${base}/chat/completions`;
+  const j = (await chamar(url, {
     method: 'POST',
-    headers: { Authorization: `Bearer ${chave}`, 'Content-Type': 'application/json' },
+    headers: { Authorization: `Bearer ${d.chave}`, 'Content-Type': 'application/json' },
     body: JSON.stringify({
       ...(modelo ? { model: modelo } : {}),
       temperature: 0.9,
@@ -143,21 +168,22 @@ async function perguntar(d: Def, modelo: string, system: string, msgs: Msg[], js
 }
 
 export const llm: Llm = async (system, mensagens, opcoes = {}) => {
-  const defs = comChave();
-  const lista = provedores().map((id) => defs.find((d) => d.id === id)!);
-  if (!lista.length) throw new LlmError('UNAVAILABLE', 'nenhuma chave de IA configurada (ex.: GEMINI_API_KEY, OPENAI_API_KEY, ANTHROPIC_API_KEY ou IA_1_URL + IA_1_KEY para qualquer outra)');
+  const todas = await ias();
+  if (!todas.length) throw new LlmError('UNAVAILABLE', SEM_IA);
   const msgs = normalizar(mensagens);
   if (!msgs.length) throw new LlmError('FAILED', 'sem mensagem para responder');
 
   const erros: string[] = [];
-  for (const [i, d] of lista.entries()) {
-    const modelo = process.env[`${d.id.toUpperCase()}_MODEL`] || (i === 0 && process.env.CHAT_MODEL) || d.modelo;
-    try {
-      const texto = await perguntar(d, modelo, system, msgs, Boolean(opcoes.json));
-      if (texto) return texto;
-      erros.push(`${d.nome}: resposta vazia ou bloqueada`);
-    } catch (e) {
-      erros.push(`${d.nome}: ${(e as Error).message}`);
+  for (const d of todas) {
+    for (const modelo of d.modelos.length ? d.modelos : ['']) {
+      const quem = modelo ? `${d.nome} (${modelo})` : d.nome;
+      try {
+        const texto = await perguntar(d, modelo, system, msgs, Boolean(opcoes.json));
+        if (texto) return texto;
+        erros.push(`${quem}: resposta vazia ou bloqueada`);
+      } catch (e) {
+        erros.push(`${quem}: ${(e as Error).message}`);
+      }
     }
   }
   throw new LlmError('FAILED', erros.length === 1 ? erros[0] : `todas as IAs falharam — ${erros.join(' | ')}`);

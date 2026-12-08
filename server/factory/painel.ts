@@ -90,7 +90,7 @@ export async function criarCanal(b: Record<string, unknown>, equipe: Equipe = eq
   // o Designer abre o trabalho (foto de perfil e banner); o Pauteiro vem junto. Cada um precisa da sua chave.
   const designer = !nova ? 'ja_existia' : !doZero ? 'nao_se_aplica' : process.env.GEMINI_API_KEY ? 'iniciado' : 'sem_chave';
   if (designer === 'iniciado') equipe.designer(id);
-  const pauteiro = !nova ? 'ja_existia' : provedor() ? 'iniciado' : 'sem_ia';
+  const pauteiro = !nova ? 'ja_existia' : (await provedor()) ? 'iniciado' : 'sem_ia';
   if (pauteiro === 'iniciado') equipe.pauteiro(id, nicho);
   return { status: 201, body: { id, nome, vozOk: Boolean(vozId), pauteiro, designer } };
 }

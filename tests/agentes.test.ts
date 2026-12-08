@@ -25,7 +25,7 @@ describe('llm: utilidades', () => {
   it('normalizar junta falas seguidas e começa pelo usuário', () => {
     expect(normalizar([{ role: 'model', text: 'oi' }, { role: 'user', text: 'a' }, { role: 'user', text: 'b' }, { role: 'model', text: ' ' }])).toEqual([{ role: 'user', text: 'a\n\nb' }]);
   });
-  it('sem chave nenhuma: provedor nulo', () => expect(provedor()).toBeNull());
+  it('sem chave nenhuma: provedor nulo', async () => expect(await provedor()).toBeNull());
   it('acha links do YouTube', () => {
     expect(linksDoTexto('olha https://www.youtube.com/watch?v=abcdefghijk&t=3 e https://youtu.be/abcdefghijk e https://exemplo.com/x')).toEqual([
       'https://www.youtube.com/watch?v=abcdefghijk&t=3', 'https://youtu.be/abcdefghijk']);

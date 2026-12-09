@@ -104,6 +104,11 @@ export async function modelar(canalId: string, deps: DepsModelagem = {}): Promis
       campeoes = foraDaCurva(achados).map((v) => ({ ...v, canal: 'pesquisa do nicho' }));
       avisos.push('sem canal de referência: usei os vídeos que mais aparecem na busca do nicho');
     }
+    if (!campeoes.length && avisos.length) {
+      // sem nenhum vídeo real, o modelo inventaria um canal só pelo nome: melhor parar e avisar
+      await dizer(`Parei a modelagem: não consegui ler o canal de referência e não tenho vídeos reais para estudar. ${avisos.join(' ')} Tente refazer em alguns minutos.`);
+      throw new Error(`não consegui ler o canal de referência (${avisos.join(' ').slice(0, 200)})`);
+    }
     campeoes.sort((a, b) => (b.vezes - a.vezes) || ((b.views ?? 0) - (a.views ?? 0)));
     const top = campeoes.slice(0, 12);
     fontes.canais = canais.map((k) => ({ nome: k.nome, url: k.url, videos: k.videos.length }));
@@ -218,14 +223,31 @@ export async function modelar(canalId: string, deps: DepsModelagem = {}): Promis
     const medidoEd = medidas.length ? { cortesPorMin: media(medidas.map((m) => m.cortesPorMin)), planoMedioSeg: media(medidas.map((m) => m.planoMedioSeg)), paradoPct: media(medidas.map((m) => m.paradoPct)) } : null;
     const wpm = comFala.length ? Math.round(media(comFala.map((m) => m.fala!.wpm))!) : null;
     const material = JSON.stringify({ canal: { nome: c.name, nicho: c.niche, idioma: c.idioma, minutos: c.minutos, ideiaDoDono: c.ideia_edicao }, capas: analCapas, identidade: analIdent, cenas: analCenas, titulos: analTitulos, roteiro: analRoteiro, medidas: medidas.map(({ quadros: _q, fala, ...m }) => ({ ...m, fala: fala ? { palavras: fala.palavras, wpm: fala.wpm, frasesPorMin: fala.frasesPorMin, inicio: fala.inicio } : null })) }).slice(0, 60_000);
-    const bruto = await llm(PAPEL, [{ role: 'user', text:
+    const pedirDna = (aviso: string) => llm(PAPEL, [{ role: 'user', text:
       `Este é todo o material da engenharia reversa:\n${material}\n\n` +
-      `Monte o DNA do NOSSO canal "${c.name}"${c.niche ? ` (nicho: ${c.niche})` : ''}. Ele segue o MESMO estilo e as mesmas fórmulas do canal de referência, mas é ORIGINAL: ` +
-      'crie personagens próprios (1 a 3) com ficha completa — cabelo, rosto, corpo, roupa, braços e mãos, acessórios, expressões — e uma frase-âncora para manter igual em toda imagem; ' +
-      'nada de copiar personagem, nome, logo, frase marcante ou capa do canal de referência. ' +
+      `Monte o DNA do NOSSO canal "${c.name}"${c.niche ? ` (nicho: ${c.niche})` : ''}. O canal é ORIGINAL nos personagens, mas SEGUE O ESTILO do canal de referência.\n` +
+      'MANTENHA IGUAL ao da referência (é o que faz o canal funcionar): técnica e traço do desenho (se é boneco palito de cabeça lisa, continua boneco palito), proporções e tipo dos personagens, ' +
+      'paleta de cores, luz, textura, tipo de cenário, o TIPO DE AMEAÇA e o gênero (se é zumbi, continua zumbi), tom, ritmo, estrutura do roteiro, fórmulas de título e o estilo do texto da capa (fonte, cor, contorno, posição, selo). ' +
+      'MUDE só o que é marca do canal: nome, rosto, cabelo e roupa dos personagens (1 a 3, com ficha completa — cabelo, rosto, corpo, roupa, braços e mãos, acessórios, expressões — e uma frase-âncora para manter igual em toda imagem), logotipo, frases marcantes, capas e cenas específicas. ' +
+      'Proibido trocar a técnica de desenho, a paleta ou o gênero por algo "diferente": isso deixa o canal sem relação com a referência.\n' +
       `${medidoEd ? `Use estas medidas reais da edição: ${JSON.stringify(medidoEd)} e narração a ${wpm ?? '?'} palavras/min (medido: true). ` : 'Edição e som não foram medidos (medido: false): estime pelo que os quadros mostram. '}` +
-      `${c.ideia_edicao ? `O dono pediu na edição: "${c.ideia_edicao}". ` : ''}Seja específico em tudo. Responda SOMENTE com JSON:\n${F_DNA}` }], { json: true });
-    const dna = normalizarDna(lerJson(bruto));
+      `${c.ideia_edicao ? `O dono pediu na edição: "${c.ideia_edicao}". ` : ''}${aviso}Seja específico em tudo. Responda SOMENTE com JSON:\n${F_DNA}` }], { json: true });
+    let dna = normalizarDna(lerJson(await pedirDna('')));
+    // conferência de fidelidade: o DNA ainda parece o canal de referência? Se fugiu do estilo, refaz uma vez.
+    try {
+      const f = lerJson(await llm('Você é o editor de fidelidade de uma engenharia reversa de canal. Compare o material analisado da referência com o DNA do nosso canal.',
+        [{ role: 'user', text: `MATERIAL DA REFERÊNCIA:\n${JSON.stringify({ capas: analCapas, identidade: analIdent, cenas: analCenas }).slice(0, 14_000)}\n\nDNA DO NOSSO CANAL:\n${JSON.stringify({ resumo: dna.resumo, cenas: dna.cenas, capa: dna.capa, personagens: dna.personagens }).slice(0, 9_000)}\n\n` +
+          'O DNA mantém técnica de desenho, paleta, tipo de personagem, tipo de ameaça/gênero e estilo do texto da capa da referência, mudando só nomes, rostos, roupas e logo? ' +
+          'Responda SOMENTE em JSON: {"nota":0,"mudouDemais":["o que fugiu do estilo"]} (10 = mesmo estilo com personagens novos; abaixo de 8 = estilo trocado).' }], { json: true })) as { nota?: unknown; mudouDemais?: unknown };
+      const nota = Number(f.nota);
+      const dif = (Array.isArray(f.mudouDemais) ? f.mudouDemais : []).map(String).filter(Boolean).slice(0, 8);
+      if (Number.isFinite(nota) && nota < 8 && dif.length) {
+        passo('o DNA fugiu do estilo da referência; refazendo');
+        dna = normalizarDna(lerJson(await pedirDna(`ATENÇÃO: a versão anterior foi reprovada por fugir do estilo da referência (${dif.join('; ')}). Refaça mantendo o estilo e mudando só os personagens. `)));
+      }
+    } catch (e) {
+      console.error(`[modelagem] conferência de fidelidade falhou: ${(e as Error).message}`);
+    }
     // o que foi medido vale mais que o que a IA escreveu
     if (medidoEd) dna.edicao = { ...dna.edicao, ...medidoEd, medido: true };
     if (wpm) dna.audio = { ...dna.audio, wpm, medido: true };

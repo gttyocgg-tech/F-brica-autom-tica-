@@ -93,7 +93,7 @@ export async function criarCanal(b: Record<string, unknown>, equipe: Equipe = eq
   if (vozId) await setVoice(id, { provider: 'elevenlabs', voiceId: vozId, rate: 1, pitch: 0, breathMs: 220 });
   // a pasta fixa do canal nasce junto (modelagem, perfil, banner, titulos-e-capas, referencias, voz)
   await import('./pastas.ts').then((p) => p.pastaDoCanal(id)).catch(() => null);
-  if (nova) chegarEquipe(nome); // a equipe entra no escritório
+  if (nova) chegarEquipe(); // a equipe entra no escritório
   const modelagem = !nova ? 'ja_existia' : (await provedor()) ? 'iniciada' : 'sem_ia';
   if (modelagem === 'iniciada') equipe.modelagem(id);
   return { status: 201, body: { id, nome, vozOk: Boolean(vozId), modelagem, temImagem: await temImagem() } };

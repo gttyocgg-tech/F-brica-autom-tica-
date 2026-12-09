@@ -409,8 +409,8 @@ export async function volta(mem: Memoria, acoes: Acoes = acoesPadrao): Promise<v
     if (!rows[0]?.ok) return;
     try {
       const { rows: canais } = await pool.query<{ id: string; name: string }>(`SELECT id, name FROM channels WHERE active ORDER BY created_at`);
-      // a equipe de cada canal fica no escritório (depois de um deploy, volta sozinha)
-      for (const canal of canais) chegarEquipe(canal.name);
+      // a equipe (uma só para todos os canais) fica no escritório; depois de um deploy, volta sozinha
+      if (canais.length) chegarEquipe();
       for (const canal of canais) await voltaCanal(canal.id, mem, acoes).catch((e: unknown) => console.error(`[autopiloto] canal ${canal.id.slice(0, 8)}: ${(e as Error).message}`));
     } finally {
       await c.query(`SELECT pg_advisory_unlock($1, $2)`, [NS, LOCK_KEY]).catch(() => {});

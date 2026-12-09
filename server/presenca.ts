@@ -53,8 +53,9 @@ export const EQUIPE: Papel[] = ['mordomo', 'modelagem', 'designer', 'pauteiro', 
 /** Identidade do personagem no escritório e, na primeira vez, a chegada dele (entra pela porta). */
 function entrar(papel: Papel, canal: string) {
   const p = PAPEIS[papel];
-  const projectName = canal.slice(0, 80) || 'canal';
-  const sessionId = `fab-${papel}-${projectName.toLowerCase().replace(/[^a-z0-9]+/g, '-').slice(0, 40) || 'canal'}`;
+  // uma equipe só para a fábrica toda (9 personagens), não uma por canal: o canal em que ela trabalha vai no nome do projeto
+  const projectName = canal.slice(0, 80) || 'Fábrica';
+  const sessionId = `fab-${papel}`;
   const base = { sessionId, projectName, projectPath: `/fabrica/${projectName}`, agentName: p.nome, agentRole: p.funcao, agentColor: p.cor };
   if (!iniciadas.has(sessionId)) {
     iniciadas.add(sessionId);
@@ -64,7 +65,7 @@ function entrar(papel: Papel, canal: string) {
 }
 
 /** A equipe do canal chega ao escritório (cada um entra pela porta). Repetir não faz nada. */
-export function chegarEquipe(canal: string): void {
+export function chegarEquipe(canal = 'Fábrica'): void {
   if (!ingest) return;
   for (const papel of EQUIPE) entrar(papel, canal);
 }
